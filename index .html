@@ -1,0 +1,230 @@
+
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NOVA AI NEXUS</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#080d18;color:#e8efff;font-family:Tahoma,Arial,sans-serif}
+header{padding:22px;background:#111b2e;border-bottom:1px solid #263b59}
+h1{color:#43d9ff;margin:0;font-size:24px}
+header p{color:#9aabc4;font-size:12px}
+main{max-width:1100px;margin:auto;padding:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:13px}
+.card{background:#111b2d;border:1px solid #253752;border-radius:13px;padding:17px;margin-bottom:13px}
+.card h3{color:#50d9ff;margin-top:0;font-size:15px}
+.value{font-size:22px;font-weight:bold;margin:12px 0}
+small{color:#91a5c2}
+button{background:#087eae;color:white;border:0;border-radius:8px;padding:12px 18px;font-size:14px;cursor:pointer}
+button:active{opacity:.7}
+input{background:#0b1424;color:white;border:1px solid #344b6c;border-radius:8px;padding:11px;width:100%;margin:8px 0}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{text-align:right;padding:12px 7px;border-bottom:1px solid #263752}
+.green{color:#35db9a}.red{color:#ff647c}
+.status{color:#35db9a}
+#message{color:#ffca70;font-size:12px;margin-top:12px}
+footer{text-align:center;color:#657995;padding:25px;font-size:11px}
+</style>
+</head>
+<body>
+<header>
+<h1>NOVA AI NEXUS</h1>
+<p>سامانه هوشمند پایش و تحلیل بازار رمزارزها</p>
+<div>وضعیت دریافت بازار: <span id="status" class="status">در حال اتصال...</span></div>
+</header>
+
+<main>
+<div class="grid">
+<div class="card">
+<h3>ارزش بیت‌کوین</h3>
+<div class="value" id="btc">--</div>
+<small>BTC / USDT</small>
+</div>
+<div class="card">
+<h3>ارزش اتریوم</h3>
+<div class="value" id="eth">--</div>
+<small>ETH / USDT</small>
+</div>
+<div class="card">
+<h3>تعداد بازارهای بررسی‌شده</h3>
+<div class="value" id="count">0</div>
+<small>بازارهای قابل دریافت</small>
+</div>
+<div class="card">
+<h3>آخرین به‌روزرسانی</h3>
+<div class="value" id="updated">--</div>
+<small>زمان محلی دستگاه</small>
+</div>
+</div>
+
+<div class="card">
+<h3>مرکز کنترل بازار</h3>
+<button onclick="loadMarket()">به‌روزرسانی بازار</button>
+<button onclick="scanMarket()">اسکن فرصت‌ها</button>
+<div id="message">در انتظار دریافت داده‌های بازار...</div>
+</div>
+
+<div class="card">
+<h3>جدول زنده رمزارزها</h3>
+<table>
+<thead><tr><th>رمزارز</th><th>قیمت (USDT)</th><th>تغییر ۲۴ ساعت</th><th>وضعیت</th></tr></thead>
+<tbody id="markets">
+<tr><td colspan="4">در حال دریافت اطلاعات...</td></tr>
+</tbody>
+</table>
+</div>
+
+<div class="card">
+<h3>مرکز تحلیل و شناسایی فرصت‌ها</h3>
+<table>
+<thead><tr><th>رمزارز</th><th>تغییرات</th><th>ارزیابی الگوریتمی</th></tr></thead>
+<tbody id="signals">
+<tr><td colspan="3">هنوز اسکن انجام نشده است.</td></tr>
+</tbody>
+</table>
+<small>این ارزیابی بر اساس تغییر قیمت ۲۴ ساعته است و سیگنال قطعی خرید یا فروش نیست.</small>
+</div>
+
+<div class="grid">
+<div class="card">
+<h3>عامل تحلیل بازار</h3>
+<p>پایش تغییرات قیمت و روند بازار</p>
+<span class="status">ماژول محلی فعال</span>
+</div>
+<div class="card">
+<h3>عامل مدیریت ریسک</h3>
+<p>هشدار درباره نوسانات شدید</p>
+<span class="status">ماژول محلی فعال</span>
+</div>
+<div class="card">
+<h3>عامل اخبار</h3>
+<p>آماده اتصال به منبع اخبار رمزارزها</p>
+<span style="color:#ffca70">اتصال نیازمند تنظیمات است</span>
+</div>
+<div class="card">
+<h3>هوش مصنوعی پیشرفته</h3>
+<p>اتصال به مدل‌های هوش مصنوعی خارجی</p>
+<span style="color:#ffca70">API هنوز متصل نشده</span>
+</div>
+</div>
+
+<div class="card">
+<h3>تنظیمات پایش</h3>
+<label>نماد رمزارز برای جستجو</label>
+<input id="search" placeholder="مثلاً SOL یا XRP">
+<button onclick="searchCoin()">جستجوی رمزارز</button>
+<div id="searchResult"></div>
+</div>
+</main>
+
+<footer>NOVA AI NEXUS | Crypto Intelligence Dashboard</footer>
+
+<script>
+let marketData=[];
+
+const fmt=n=>Number(n).toLocaleString('en-US',{
+maximumFractionDigits:5
+});
+
+async function getData(){
+const response=await fetch(
+'https://api.binance.com/api/v3/ticker/24hr'
+);
+if(!response.ok)throw new Error('API unavailable');
+return await response.json();
+}
+
+async function loadMarket(){
+document.getElementById('status').textContent='در حال دریافت...';
+document.getElementById('message').textContent='در حال دریافت اطلاعات بازار...';
+
+try{
+const data=await getData();
+
+const symbols=['BTCUSDT','ETHUSDT','BNBUSDT','SOLUSDT',
+'XRPUSDT','ADAUSDT','DOGEUSDT','TRXUSDT',
+'AVAXUSDT','LINKUSDT','DOTUSDT','LTCUSDT'];
+
+marketData=data.filter(x=>symbols.includes(x.symbol));
+
+const btc=marketData.find(x=>x.symbol==='BTCUSDT');
+const eth=marketData.find(x=>x.symbol==='ETHUSDT');
+
+if(btc)document.getElementById('btc').textContent=fmt(btc.lastPrice);
+if(eth)document.getElementById('eth').textContent=fmt(eth.lastPrice);
+
+document.getElementById('count').textContent=marketData.length;
+document.getElementById('updated').textContent=
+new Date().toLocaleTimeString('fa-IR');
+
+document.getElementById('markets').innerHTML=marketData.map(x=>{
+let change=Number(x.priceChangePercent);
+return `<tr>
+<td>${x.symbol.replace('USDT','')}</td>
+<td>${fmt(x.lastPrice)}</td>
+<td class="${change>=0?'green':'red'}">${change.toFixed(2)}%</td>
+<td class="${change>=0?'green':'red'}">${change>=0?'مثبت':'منفی'}</td>
+</tr>`;
+}).join('');
+
+document.getElementById('status').textContent='متصل';
+document.getElementById('message').textContent='اطلاعات بازار با موفقیت دریافت شد.';
+
+}catch(e){
+document.getElementById('status').textContent='عدم اتصال';
+document.getElementById('message').textContent=
+'دریافت اطلاعات ناموفق بود. ممکن است API صرافی از شبکه شما در دسترس نباشد.';
+}
+}
+
+function scanMarket(){
+if(!marketData.length){
+document.getElementById('message').textContent='ابتدا بازار را به‌روزرسانی کنید.';
+return;
+}
+
+const sorted=[...marketData].sort((a,b)=>
+Math.abs(Number(b.priceChangePercent))-
+Math.abs(Number(a.priceChangePercent))
+);
+
+document.getElementById('signals').innerHTML=
+sorted.map(x=>{
+const change=Number(x.priceChangePercent);
+let result=change>5?'نوسان مثبت شدید':
+change>1?'روند مثبت':
+change< -5?'ریزش شدید':
+change< -1?'روند منفی':'نوسان محدود';
+
+return `<tr>
+<td>${x.symbol.replace('USDT','')}</td>
+<td class="${change>=0?'green':'red'}">${change.toFixed(2)}%</td>
+<td>${result}</td>
+</tr>`;
+}).join('');
+
+document.getElementById('message').textContent=
+'اسکن الگوریتمی تغییرات ۲۴ ساعته انجام شد.';
+}
+
+function searchCoin(){
+const symbol=document.getElementById('search').value
+.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
+
+if(!symbol)return;
+
+const item=marketData.find(x=>x.symbol===symbol+'USDT');
+
+document.getElementById('searchResult').textContent=item?
+symbol+' | قیمت: '+fmt(item.lastPrice)+' USDT | تغییر: '+
+Number(item.priceChangePercent).toFixed(2)+'%':
+'رمزارز در داده‌های فعلی پیدا نشد.';
+}
+
+loadMarket();
+setInterval(loadMarket,60000);
+</script>
+</body>
+</html>
