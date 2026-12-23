@@ -1,7 +1,0 @@
-{
- "$schema":"node_modules/wrangler/config-schema.json",
- "name":"nova-ai-nexus",
- "main":"worker.js",
- "compatibility_date":"2026-12-23",
- "assets":{"directory":"./","binding":"ASSETS","not_found_handling":"single-page-application"}
-}
