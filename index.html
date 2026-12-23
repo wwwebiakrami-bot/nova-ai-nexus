@@ -1,64 +1,43 @@
-<!doctype html>
-<html lang="fa" dir="rtl">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NOVA AI NEXUS | Crypto Market Scanner</title>
+<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#08111f"><title>NOVA AI NEXUS | Crypto Analyzer</title>
 <style>
-:root{color-scheme:dark;--bg:#0b1020;--panel:#141c31;--line:#26334e;--muted:#9eabc4;--green:#32d296;--red:#ff6b7a;--blue:#6ba7ff}
-*{box-sizing:border-box}body{margin:0;background:linear-gradient(145deg,#0b1020,#101a2d);color:#eef3ff;font-family:Tahoma,Arial,sans-serif}
-main{max-width:1100px;margin:auto;padding:22px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-h1{font-size:24px;margin:8px 0}.sub,.muted{color:var(--muted);font-size:13px}
-.status{border:1px solid var(--line);border-radius:30px;padding:8px 13px;color:var(--green);font-size:13px}
-.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:22px 0}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px;min-width:0}
-.k{color:var(--muted);font-size:13px}.v{font-size:23px;font-weight:bold;margin-top:10px;direction:ltr;text-align:right}
-section{margin-top:18px}h2{font-size:17px;margin:0 0 14px}
-table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:12px 8px;border-bottom:1px solid var(--line);text-align:right}th{color:var(--muted);font-weight:normal}
-.up{color:var(--green)}.down{color:var(--red)}
-button{background:#2869d8;color:white;border:0;border-radius:10px;padding:10px 16px;font-size:14px}
-.note{line-height:1.9;color:var(--muted);font-size:13px}
-.agents{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.agent{padding:12px;border:1px solid var(--line);border-radius:12px}
-.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);margin-left:7px}
-@media(max-width:700px){main{padding:14px}.grid{grid-template-columns:repeat(2,1fr)}.agents{grid-template-columns:1fr}h1{font-size:20px}table{font-size:12px}}
-</style>
-</head>
-<body><main>
-<div class="top"><div><h1>NOVA AI NEXUS</h1><div class="sub">سامانه پایش و تحلیل بازار رمزارز</div></div><span class="status" id="status">در حال اتصال…</span></div>
+:root{--bg:#08111f;--p:#101c2d;--p2:#142238;--l:#263750;--t:#edf4ff;--m:#9db0c9;--g:#20c997;--r:#ff647c;--b:#66a7ff;--y:#f7c66a}*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 80% 0,#142c49,transparent 34%),var(--bg);color:var(--t);font:14px Tahoma,Arial}header{padding:20px 4%;border-bottom:1px solid var(--l);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.brand{font-size:22px;font-weight:bold}.brand span{color:var(--b)}.muted,.small{color:var(--m);font-size:12px}.small{margin-top:7px}.status{display:flex;align-items:center;gap:9px}.dot{width:8px;height:8px;border-radius:50%;background:var(--g)}main{max-width:1450px;margin:auto;padding:20px 4% 45px}.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0}.card{background:linear-gradient(145deg,var(--p),#0e1929);border:1px solid var(--l);border-radius:14px;padding:15px;min-width:0}.value{font-size:22px;font-weight:bold;margin-top:9px;overflow-wrap:anywhere}.positive{color:var(--g)}.negative{color:var(--r)}button{background:#1e6fe8;color:white;border:0;border-radius:9px;padding:10px 14px}button.secondary,select,input{background:#0d1929;color:var(--t);border:1px solid var(--l);border-radius:9px;padding:10px}.section{margin-top:22px}.section h2{font-size:17px}.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}.toolbar input{flex:1;min-width:170px}.tablewrap{overflow:auto;border:1px solid var(--l);border-radius:12px}table{width:100%;min-width:920px;border-collapse:collapse;background:var(--p)}th,td{text-align:right;padding:12px;border-bottom:1px solid var(--l);white-space:nowrap}th{color:var(--m);background:var(--p2);font-size:12px}tbody tr{cursor:pointer}tbody tr:hover{background:#192b43}.coin{display:flex;align-items:center;gap:8px}.coin img{width:24px;height:24px;border-radius:50%}.sym{color:var(--m);font-size:11px}.details{display:grid;grid-template-columns:1.2fr 1fr;gap:12px}.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:12px}.metric{background:#0b1727;border:1px solid var(--l);border-radius:9px;padding:11px}.metric b{display:block;margin-top:7px;overflow-wrap:anywhere}.tag{background:#1a2d46;color:#bcd5f7;border-radius:7px;padding:5px 8px;font-size:11px}canvas{width:100%;height:200px;margin-top:10px}.signal{font-weight:bold;font-size:18px;margin-top:12px}.riskbar{height:8px;background:#263750;border-radius:8px;margin-top:9px;overflow:hidden}.riskbar i{display:block;height:100%;background:linear-gradient(90deg,var(--g),var(--y),var(--r))}.note{font-size:11px;color:var(--m);line-height:1.9;margin-top:12px}footer{border-top:1px solid var(--l);padding:18px 4%;font-size:11px;color:var(--m)}@media(max-width:850px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.details{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.value{font-size:18px}}
+</style></head><body>
+<header><div><div class="brand">NOVA <span>AI NEXUS</span></div><div class="muted">مرکز پایش و تحلیل جامع بازار رمزارزها</div></div><div class="status"><i class="dot" id="dot"></i><span id="updated" class="muted">در حال دریافت داده…</span><button class="secondary" id="refresh">به‌روزرسانی</button></div></header>
+<main>
 <div class="grid">
-<div class="card"><div class="k">ارزش کل بازار</div><div class="v" id="mcap">—</div></div>
-<div class="card"><div class="k">حجم معاملات ۲۴ ساعته</div><div class="v" id="volume">—</div></div>
-<div class="card"><div class="k">سهم بیت‌کوین</div><div class="v" id="btcdom">—</div></div>
-<div class="card"><div class="k">تغییر کل بازار ۲۴ ساعته</div><div class="v" id="change">—</div></div>
+<div class="card"><div class="muted">ارزش کل بازار</div><div class="value" id="cap">—</div><div class="small" id="capchg">تغییر ۲۴ساعته: —</div></div>
+<div class="card"><div class="muted">حجم معاملات ۲۴ساعته</div><div class="value" id="vol">—</div><div class="small">بازار جهانی</div></div>
+<div class="card"><div class="muted">دامیننس بیت‌کوین</div><div class="value" id="dom">—</div><div class="small">سهم BTC از ارزش بازار</div></div>
+<div class="card"><div class="muted">تعداد رمزارزهای رصدشده</div><div class="value" id="count">—</div><div class="small">۱۰۰ دارایی برتر بر اساس ارزش بازار</div></div>
 </div>
-<section class="card"><div class="top"><h2>اسکن بازار</h2><button id="refresh">به‌روزرسانی</button></div>
-<div style="overflow:auto"><table><thead><tr><th>رتبه</th><th>ارز</th><th>قیمت</th><th>تغییر ۲۴ساعته</th><th>ارزش بازار</th></tr></thead><tbody id="markets"><tr><td colspan="5" class="muted">در حال دریافت داده‌ها…</td></tr></tbody></table></div>
-<p class="note" id="marketNote">داده‌ها از سرویس‌های عمومی بازار دریافت می‌شوند. این صفحه ابزار تحلیل و پایش است و معامله خودکار انجام نمی‌دهد.</p>
-</section>
-<section class="card"><h2>واحدهای پایش</h2><div class="agents">
-<div class="agent"><span class="dot"></span> پایش داده‌های بازار <div class="muted">دریافت قیمت و تغییرات</div></div>
-<div class="agent"><span class="dot"></span> تحلیل روند <div class="muted">نمایش تغییرات کوتاه‌مدت</div></div>
-<div class="agent"><span class="dot"></span> کنترل ریسک <div class="muted">یادآوری نوسان و ریسک بازار</div></div>
-</div><p class="note">این بخش‌ها فعلاً ماژول‌های نمایشی داشبورد هستند؛ تحلیل هوش مصنوعی مستقل و اجرای سفارش به اتصال سرویس و کلیدهای مجاز نیاز دارد.</p></section>
-<div class="muted" style="text-align:center;margin:22px 0">NOVA AI NEXUS · نسخه پایش بازار</div>
-</main>
+<section class="section"><h2>نمای کلی بازار</h2><div class="grid">
+<div class="card"><div class="muted">حال‌وهوای بازار (برآوردی)</div><div class="value" id="mood">—</div><div class="small">بر پایه نسبت صعودی‌ها به نزولی‌ها؛ شاخص رسمی ترس و طمع نیست</div></div>
+<div class="card"><div class="muted">صعودی / نزولی</div><div class="value" id="breadth">—</div></div>
+<div class="card"><div class="muted">بیشترین رشد ۲۴ساعته</div><div class="value positive" id="winner">—</div><div class="small" id="winnername"></div></div>
+<div class="card"><div class="muted">بیشترین افت ۲۴ساعته</div><div class="value negative" id="loser">—</div><div class="small" id="losername"></div></div>
+</div></section>
+<section class="section"><h2>اسکن بازار رمزارزها</h2><div class="toolbar"><input id="search" placeholder="جست‌وجوی نام یا نماد…"><select id="sort"><option value="market_cap">مرتب‌سازی: ارزش بازار</option><option value="price_change_percentage_24h">تغییر ۲۴ساعت</option><option value="total_volume">حجم معاملات</option><option value="price_change_percentage_7d_in_currency">تغییر ۷روز</option></select><select id="filter"><option value="all">همه</option><option value="up">صعودی‌ها</option><option value="down">نزولی‌ها</option></select></div>
+<div class="tablewrap"><table><thead><tr><th>رتبه</th><th>دارایی</th><th>قیمت</th><th>۱ساعت</th><th>۲۴ساعت</th><th>۷روز</th><th>ارزش بازار</th><th>حجم ۲۴ساعت</th><th>کمینه / بیشینه روز</th></tr></thead><tbody id="rows"><tr><td colspan="9">در حال بارگذاری…</td></tr></tbody></table></div></section>
+<section class="section"><h2>تحلیل دارایی انتخاب‌شده</h2><div class="details">
+<div class="card"><div class="muted">دارایی انتخاب‌شده</div><div class="value" id="cname">Bitcoin (BTC)</div><span class="tag" id="rank">—</span><div class="value" id="price">—</div><div class="small" id="change">—</div><canvas id="chart" width="900" height="250"></canvas><div class="small">روند قیمت ۷ روز اخیر</div></div>
+<div class="card"><div class="muted">شاخص‌های تکنیکال تقریبی</div><div class="metrics">
+<div class="metric"><span class="muted">RSI (۱۴)</span><b id="rsi">—</b></div><div class="metric"><span class="muted">میانگین ۲۰</span><b id="sma20">—</b></div><div class="metric"><span class="muted">میانگین ۵۰</span><b id="sma50">—</b></div><div class="metric"><span class="muted">نوسان ۷روزه</span><b id="vlt">—</b></div><div class="metric"><span class="muted">کمینه ۷روز</span><b id="low">—</b></div><div class="metric"><span class="muted">بیشینه ۷روز</span><b id="high">—</b></div></div><div class="signal" id="signal">در انتظار داده</div><div class="small" id="sigtext">شاخص‌ها ساده و آموزشی هستند.</div></div></div>
+<div class="card section"><div class="muted">ارزش‌گذاری و داده‌های بنیادی قابل‌دسترس</div><div class="metrics">
+<div class="metric"><span class="muted">ارزش بازار</span><b id="dcap">—</b></div><div class="metric"><span class="muted">حجم معاملات</span><b id="dvol">—</b></div><div class="metric"><span class="muted">حجم / ارزش بازار</span><b id="vcr">—</b></div><div class="metric"><span class="muted">عرضه در گردش</span><b id="circ">—</b></div><div class="metric"><span class="muted">حداکثر عرضه</span><b id="maxs">—</b></div><div class="metric"><span class="muted">فاصله از سقف تاریخی</span><b id="ath">—</b></div></div><div class="note">این اطلاعات، ارزش‌گذاری بازار را توصیف می‌کنند؛ به‌تنهایی ارزش ذاتی یا کیفیت پروژه را ثابت نمی‌کنند. بررسی توکنومیکس، امنیت، درآمد شبکه، توسعه‌دهندگان، رقبا و ریسک حقوقی به داده‌های مستقل نیاز دارد.</div></div>
+<section class="section"><h2>ارزیابی ریسک</h2><div class="card"><div class="muted">ریسک نوسان تاریخی دارایی</div><div class="signal" id="risk">—</div><div class="riskbar"><i id="riskbar" style="width:0%"></i></div><div class="note" id="risknote">نقدشوندگی، عمق بازار، تمرکز عرضه، ریسک صرافی و شرایط کلان نیز مهم‌اند.</div></div></section>
+<div class="note">منبع داده: CoinGecko API عمومی. داده‌ها ممکن است تأخیر یا محدودیت درخواست داشته باشند. این داشبورد معامله انجام نمی‌دهد و توصیه مالی یا تضمین سود نیست.</div>
+</main><footer>NOVA AI NEXUS · داشبورد داده‌محور تحلیل بازار · نسخه آزمایشی</footer>
 <script>
-const $=id=>document.getElementById(id);
-const money=n=>n==null?'—':'$'+Number(n).toLocaleString('en-US',{maximumFractionDigits:2});
-async function load(){
- $('status').textContent='در حال دریافت داده…';
- try{
-  const [g,m]=await Promise.all([fetch('/api/global').then(r=>{if(!r.ok)throw Error('global '+r.status);return r.json()}),fetch('/api/markets').then(r=>{if(!r.ok)throw Error('markets '+r.status);return r.json()})]);
-  const d=g.data||g; const q=d.market_cap_percentage||{};
-  $('mcap').textContent=money(d.total_market_cap?.usd);
-  $('volume').textContent=money(d.total_volume?.usd);
-  $('btcdom').textContent=q.btc==null?'—':Number(q.btc).toFixed(1)+'%';
-  const c=d.market_cap_change_percentage_24h_usd;
-  $('change').textContent=c==null?'—':Number(c).toFixed(2)+'%';
-  const rows=Array.isArray(m)?m:(m.data||m.coins||[]);
-  $('markets').innerHTML=rows.slice(0,50).map((x,i)=>{const p=Number(x.price_usd??x.current_price??x.price??0),ch=Number(x.change_24h??x.price_change_percentage_24h??0),cap=Number(x.market_cap_usd??x.market_cap??0);return `<tr><td>${x.rank??i+1}</td><td>${x.name||x.symbol||'—'} <span class="muted">${x.symbol||''}</span></td><td dir="ltr">${money(p)}</td><td class="${ch>=0?'up':'down'}" dir="ltr">${ch.toFixed(2)}%</td><td dir="ltr">${money(cap)}</td></tr>`}).join('')||'<tr><td colspan="5">داده‌ای دریافت نشد.</td></tr>';
-  $('status').textContent='اتصال برقرار است';
- }catch(e){$('status').textContent='خطا در دریافت داده';$('markets').innerHTML='<tr><td colspan="5">اتصال API برقرار نشد. تنظیمات Worker و مسیرهای API باید بررسی شوند.</td></tr>';}
-}
-$('refresh').addEventListener('click',load);load();
+const $=x=>document.getElementById(x);let coins=[],selected=null;
+const n=(x,d=2)=>x==null||!Number.isFinite(+x)?'—':(+x).toLocaleString('en-US',{maximumFractionDigits:d});
+const cash=x=>x==null?'—':'$'+n(x,x<1?6:2),compact=x=>x==null?'—':'$'+Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(x);
+const pc=x=>x==null?'—':(x>0?'+':'')+n(x)+'%';function pct(id,x){$(id).textContent=pc(x);$(id).className='small '+(x>0?'positive':x<0?'negative':'')}
+async function get(p){let r=await fetch(p,{cache:'no-store'});if(!r.ok)throw Error('HTTP '+r.status);return r.json()}
+async function load(){ $('updated').textContent='در حال دریافت…';try{let [g,m]=await Promise.all([get('/api/global'),get('/api/markets')]);g=g.data||g;coins=m.data||m;$('cap').textContent=compact(g.total_market_cap?.usd);$('vol').textContent=compact(g.total_volume?.usd);$('dom').textContent=n(g.market_cap_percentage?.btc)+'%';pct('capchg',g.market_cap_change_percentage_24h_usd);$('count').textContent=n(coins.length,0);let up=coins.filter(c=>(c.price_change_percentage_24h||0)>0).length,down=coins.length-up;$('breadth').textContent=up+' / '+down;$('mood').textContent=up/Math.max(1,coins.length)>.65?'تمایل صعودی':up/Math.max(1,coins.length)<.35?'تمایل نزولی':'متعادل';let s=[...coins].filter(c=>c.price_change_percentage_24h!=null).sort((a,b)=>b.price_change_percentage_24h-a.price_change_percentage_24h);if(s.length){$('winner').textContent=pc(s[0].price_change_percentage_24h);$('winnername').textContent=s[0].name;$('loser').textContent=pc(s.at(-1).price_change_percentage_24h);$('losername').textContent=s.at(-1).name}render();$('updated').textContent='به‌روزرسانی: '+new Date().toLocaleTimeString('fa-IR');if(!selected&&coins.length)choose(coins[0])}catch(e){$('updated').textContent='خطا در دریافت داده';$('dot').style.background='var(--r)';$('rows').innerHTML='<tr><td colspan="9">اتصال به منبع داده ناموفق بود: '+e.message+'</td></tr>'}}
+function render(){let q=$('search').value.toLowerCase(),s=$('sort').value,f=$('filter').value,a=coins.filter(c=>(c.name+' '+c.symbol).toLowerCase().includes(q));if(f==='up')a=a.filter(c=>(c.price_change_percentage_24h||0)>0);if(f==='down')a=a.filter(c=>(c.price_change_percentage_24h||0)<0);a.sort((x,y)=>(+y[s]||0)-(+x[s]||0));$('rows').innerHTML=a.map(c=>`<tr data-id="${c.id}"><td>${c.market_cap_rank||'—'}</td><td><div class="coin"><img src="${c.image||''}" onerror="this.remove()"><span>${c.name}<span class="sym"> ${String(c.symbol).toUpperCase()}</span></span></div></td><td>${cash(c.current_price)}</td><td class="${(c.price_change_percentage_1h_in_currency||0)>=0?'positive':'negative'}">${pc(c.price_change_percentage_1h_in_currency)}</td><td class="${(c.price_change_percentage_24h||0)>=0?'positive':'negative'}">${pc(c.price_change_percentage_24h)}</td><td class="${(c.price_change_percentage_7d_in_currency||0)>=0?'positive':'negative'}">${pc(c.price_change_percentage_7d_in_currency)}</td><td>${compact(c.market_cap)}</td><td>${compact(c.total_volume)}</td><td>${cash(c.low_24h)} / ${cash(c.high_24h)}</td></tr>`).join('');document.querySelectorAll('#rows tr[data-id]').forEach(tr=>tr.onclick=()=>choose(coins.find(c=>c.id===tr.dataset.id)))}
+const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
+function rsi(a){if(a.length<15)return null;let up=0,dn=0;for(let i=a.length-14;i<a.length;i++){let d=a[i]-a[i-1];if(d>0)up+=d;else dn-=d}return dn===0?100:100-100/(1+(up/14)/(dn/14))}
+function plot(a){let c=$('chart'),x=c.getContext('2d'),w=c.width,h=c.height;x.clearRect(0,0,w,h);if(!a.length)return;let lo=Math.min(...a),hi=Math.max(...a);if(lo===hi)hi++;x.strokeStyle='#30445f';for(let j=1;j<4;j++){x.beginPath();x.moveTo(0,j*h/4);x.lineTo(w,j*h/4);x.stroke()}x.beginPath();a.forEach((v,i)=>{let px=i*w/(a.length-1),py=h-10-(v-lo)/(hi-lo)*(h-20);i?x.lineTo(px,py):x.moveTo(px,py)});x.strokeStyle=a.at(-1)>=a[0]?'#20c997':'#ff647c';x.lineWidth=3;x.stroke()}
+async function choose(c){if(!c)return;selected=c;$('cname').textContent=c.name+' ('+String(c.symbol).toUpperCase()+')';$('rank').textContent='رتبه '+(c.market_cap_rank||'—');$('price').textContent=cash(c.current_price);pct('change',c.price_change_percentage_24h);$('dcap').textContent=compact(c.market_cap);$('dvol').textContent=compact(c.total_volume);$('vcr').textContent=c.market_cap?n(c.total_volume/c.market_cap*100)+'%':'—';$('circ').textContent=n(c.circulating_supply,0);$('maxs').textContent=n(c.max_supply,0);$('ath').textContent=c.ath? n((c.current_price/c.ath-1)*100)+'%':'—';try{let h=await get('/api/history/'+encodeURIComponent(c.id)),a=(h.prices||[]).map(p=>p[1]);plot(a);let rv=rsi(a),s20=avg(a.slice(-20)),s50=avg(a.slice(-50));$('rsi').textContent=rv==null?'داده ناکافی':n(rv,1);$('sma20').textContent=s20?cash(s20):'—';$('sma50').textContent=s50?cash(s50):'—';let re=[];for(let i=1;i<a.length;i++)re.push((a[i]/a[i-1]-1)*100);let mu=avg(re)||0,sd=Math.sqrt(avg(re.map(v=>(v-mu)**2))||0)*Math.sqrt(24*7);$('vlt').textContent=n(sd)+'%';$('low').textContent=cash(Math.min(...a));$('high').textContent=cash(Math.max(...a));let sig='خنثی',txt='نشانه‌ها ترکیبی‌اند؛ بررسی بیشتر لازم است.';if(rv!==null&&rv<30){sig='احتمال اشباع فروش';txt='RSI زیر ۳۰ است؛ این به‌تنهایی سیگنال خرید نیست.'}else if(rv!==null&&rv>70){sig='احتمال اشباع خرید';txt='RSI بالای ۷۰ است؛ احتمال اصلاح وجود دارد.'}else if(s20&&s50&&s20>s50){sig='روند کوتاه‌مدت مثبت';txt='میانگین ۲۰ بالاتر از ۵۰ است؛ تأیید روند لازم است.'}else if(s20&&s50&&s20<s50){sig='روند کوتاه‌مدت منفی';txt='میانگین ۲۰ پایین‌تر از ۵۰ است.'}$('signal').textContent=sig;$('sigtext').textContent=txt;let risk=Math.max(5,Math.min(100,sd*3));$('risk').textContent=risk>65?'ریسک نوسان بالا':risk>35?'ریسک نوسان متوسط':'ریسک نوسان نسبی پایین';$('riskbar').style.width=risk+'%';$('risknote').textContent='برآورد نوسان تاریخی هفت روزه: '+n(sd)+'٪؛ این مقدار تمام ریسک‌ها را پوشش نمی‌دهد.'}catch(e){$('signal').textContent='تاریخچه در دسترس نیست';$('sigtext').textContent='داده بازار موجود است، اما تاریخچه برای محاسبه شاخص‌ها دریافت نشد.'}}
+$('search').oninput=render;$('sort').onchange=render;$('filter').onchange=render;$('refresh').onclick=load;load();setInterval(load,120000);
 </script></body></html>
