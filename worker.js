@@ -1,274 +1,104 @@
-
-const API = "https://api.coingecko.com/api/v3";
-
-const FRESH = {
-  global: 180,
-  markets: 120,
-  history: 3600
-};
-
-const STALE = {
-  global: 21600,
-  markets: 21600,
-  history: 172800
-};
-
+const API = "https://api.coinpaprika.com/v1";
+const FRESH = { global: 180, markets: 180, history: 3600 };
+const STALE = { global: 21600, markets: 21600, history: 172800 };
 const cors = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, OPTIONS",
   "access-control-allow-headers": "content-type"
 };
-
 function json(data, status = 200, headers = {}) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      "content-type": "application/json; charset=utf-8",
-      "cache-control": "no-store",
-      ...cors,
-      ...headers
-    }
-  });
+  return new Response(JSON.stringify(data), { status, headers: {
+    "content-type": "application/json; charset=utf-8",
+    "cache-control": "no-store", ...cors, ...headers
+  }});
 }
-
-function cacheKey(request, path) {
-  const u = new URL(request.url);
-  u.pathname = "/__nova_cache" + path;
-  u.search = "";
-  return new Request(u.toString(), {
-    method: "GET"
-  });
+function keyFor(request, path) {
+  const u = new URL(request.url); u.pathname = "/__nova_cache" + path; u.search = "";
+  return new Request(u.toString());
 }
-
-async function cachedFetch(request, path, upstreamUrl, kind) {
-  const cache = caches.default;
-  const key = cacheKey(request, path);
-
+async function getCached(request, path, url, kind, transform = x => x) {
+  const cache = caches.default, key = keyFor(request, path);
   let cached = await cache.match(key);
-
-  let age = cached
-    ? Math.max(
-        0,
-        Math.floor(
-          (Date.now() -
-            Number(cached.headers.get("x-nova-stored-at") || 0)) / 1000
-        )
-      )
-    : Infinity;
-
+  const age = cached ? Math.max(0, Math.floor((Date.now() - Number(cached.headers.get("x-nova-stored-at") || 0)) / 1000)) : Infinity;
   if (cached && age <= FRESH[kind]) {
-    const h = new Headers(cached.headers);
-    h.set("x-nova-cache", "HIT");
-    h.set("x-nova-age", String(age));
-
-    return new Response(cached.body, {
-      status: 200,
-      headers: h
-    });
+    const h = new Headers(cached.headers); h.set("x-nova-cache", "HIT"); h.set("x-nova-age", String(age));
+    return new Response(cached.body, { status: 200, headers: h });
   }
-
   try {
-    const upstream = await fetch(upstreamUrl, {
-      headers: {
-        "accept": "application/json"
-      },
-      signal: AbortSignal.timeout(12000)
-    });
-
-    if (!upstream.ok) {
-      if (cached && age <= STALE[kind]) {
-        const h = new Headers(cached.headers);
-        h.set("x-nova-cache", "STALE");
-        h.set("x-nova-age", String(age));
-        h.set(
-          "x-nova-upstream-status",
-          String(upstream.status)
-        );
-
-        return new Response(cached.body, {
-          status: 200,
-          headers: h
-        });
-      }
-
-      return json({
-        ok: false,
-        error: upstream.status === 429
-          ? "محدودیت درخواست منبع داده (429). کمی بعد دوباره تلاش کنید."
-          : `منبع داده پاسخ ${upstream.status} داد.`,
-        upstream_status: upstream.status,
-        retry_after: upstream.headers.get("retry-after") || "60"
-      }, 503, {
-        "retry-after": upstream.headers.get("retry-after") || "60"
-      });
-    }
-
-    const body = await upstream.text();
-    JSON.parse(body);
-
-    const h = {
+    const upstream = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(15000) });
+    if (!upstream.ok) throw new Error(`CoinPaprika HTTP ${upstream.status}`);
+    const raw = await upstream.json();
+    const data = transform(raw);
+    const body = JSON.stringify(data);
+    await cache.put(key, new Response(body, { headers: {
       "content-type": "application/json; charset=utf-8",
-      "cache-control": `public, max-age=${STALE[kind]}`,
       "x-nova-stored-at": String(Date.now())
-    };
-
-    await cache.put(
-      key,
-      new Response(body, { headers: h })
-    );
-
-    return new Response(body, {
-      status: 200,
-      headers: {
-        "content-type": "application/json; charset=utf-8",
-        "cache-control": "no-store",
-        "x-nova-cache": "MISS",
-        "x-nova-age": "0",
-        ...cors
-      }
-    });
-
+    }}));
+    return json(data, 200, { "x-nova-cache": "MISS", "x-nova-age": "0" });
   } catch (e) {
     if (cached && age <= STALE[kind]) {
-      const h = new Headers(cached.headers);
-      h.set("x-nova-cache", "STALE");
-      h.set("x-nova-age", String(age));
-      h.set("x-nova-upstream-error", "1");
-
-      return new Response(cached.body, {
-        status: 200,
-        headers: h
-      });
+      const h = new Headers(cached.headers); h.set("x-nova-cache", "STALE"); h.set("x-nova-age", String(age));
+      h.set("x-nova-upstream-error", String(e).slice(0, 100));
+      return new Response(cached.body, { status: 200, headers: h });
     }
-
-    return json({
-      ok: false,
-      error: "ارتباط با منبع داده برقرار نشد و داده ذخیره‌شده معتبری هم وجود ندارد.",
-      detail: String(e).slice(0, 160)
-    }, 503, {
-      "retry-after": "60"
-    });
+    return json({ ok: false, error: "منبع دادهٔ جایگزین در دسترس نیست.", detail: String(e).slice(0, 180), upstream: "CoinPaprika" }, 503, { "retry-after": "60" });
   }
 }
-
+function globalShape(g) {
+  return { data: {
+    total_market_cap: { usd: g.market_cap_usd },
+    total_volume: { usd: g.volume_24h_usd },
+    market_cap_percentage: { btc: g.bitcoin_dominance_percentage },
+    market_cap_change_percentage_24h_usd: g.market_cap_change_24h
+  }};
+}
+function marketShape(list) {
+  if (!Array.isArray(list)) throw new Error("پاسخ فهرست بازار نامعتبر است");
+  return { data: list.map(c => {
+    const q = c.quotes && c.quotes.USD ? c.quotes.USD : {};
+    return {
+      id: c.id, name: c.name, symbol: c.symbol, image: null,
+      current_price: q.price, market_cap: q.market_cap, total_volume: q.volume_24h,
+      market_cap_rank: c.rank, price_change_percentage_1h_in_currency: q.percent_change_1h,
+      price_change_percentage_24h: q.percent_change_24h,
+      price_change_percentage_7d_in_currency: q.percent_change_7d,
+      circulating_supply: c.circulating_supply, max_supply: c.max_supply,
+      ath: q.ath_price
+    };
+  }) };
+}
+function dateDaysAgo(days) {
+  const d = new Date(Date.now() - days * 86400000);
+  return d.toISOString().slice(0, 10);
+}
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-
-    if (request.method === "OPTIONS") {
-      return new Response(null, {
-        status: 204,
-        headers: cors
-      });
+    if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
+    if (request.method !== "GET") return json({ ok: false, error: "Method not allowed" }, 405, { allow: "GET, OPTIONS" });
+    if (url.pathname === "/api/health") return json({
+      ok: true, service: "NOVA AI NEXUS", version: "4.0-coinpaprika-fallback",
+      data_source: "CoinPaprika public API", routes: ["/api/global", "/api/markets", "/api/history/{coin-id}"],
+      cache: "edge cache with stale fallback", ai_binding_available: Boolean(env.AI),
+      trading_enabled: false, timestamp: new Date().toISOString()
+    });
+    if (url.pathname === "/api/global") return getCached(request, "/global", `${API}/global`, "global", globalShape);
+    if (url.pathname === "/api/markets" || url.pathname === "/api/market") {
+      return getCached(request, "/markets", `${API}/tickers`, "markets", marketShape);
     }
-
-    if (request.method !== "GET") {
-      return json({
-        ok: false,
-        error: "Method not allowed"
-      }, 405, {
-        allow: "GET, OPTIONS"
-      });
-    }
-
-    if (url.pathname === "/api/health") {
-      return json({
-        ok: true,
-        service: "NOVA AI NEXUS",
-        version: "3.1-history-fix",
-        data_source: "CoinGecko public API",
-        routes: [
-          "/api/global",
-          "/api/markets",
-          "/api/history/{coin-id}"
-        ],
-        cache: "edge cache with stale fallback",
-        ai_binding_available: Boolean(env.AI),
-        trading_enabled: false,
-        timestamp: new Date().toISOString()
-      });
-    }
-
-    if (url.pathname === "/api/global") {
-      return cachedFetch(
-        request,
-        "/global",
-        `${API}/global`,
-        "global"
-      );
-    }
-
-    if (
-      url.pathname === "/api/markets" ||
-      url.pathname === "/api/market"
-    ) {
-      const q = new URLSearchParams({
-        vs_currency: "usd",
-        order: "market_cap_desc",
-        per_page: "100",
-        page: "1",
-        sparkline: "false",
-        price_change_percentage: "1h,24h,7d"
-      });
-
-      return cachedFetch(
-        request,
-        "/markets",
-        `${API}/coins/markets?${q}`,
-        "markets"
-      );
-    }
-
     if (url.pathname.startsWith("/api/history/")) {
       let id;
-
-      try {
-        id = decodeURIComponent(
-          url.pathname.slice("/api/history/".length)
-        );
-      } catch {
-        return json({
-          ok: false,
-          error: "شناسه رمزارز نامعتبر است."
-        }, 400);
-      }
-
-      if (!/^[a-z0-9-]{1,80}$/i.test(id)) {
-        return json({
-          ok: false,
-          error: "شناسه رمزارز نامعتبر است."
-        }, 400);
-      }
-
-      // اصلاح درخواست تاریخچه:
-      // پارامتر interval حذف شده است.
-      const q = new URLSearchParams({
-        vs_currency: "usd",
-        days: "7"
-      });
-
-      return cachedFetch(
-        request,
-        `/history/${id}`,
-        `${API}/coins/${encodeURIComponent(id)}/market_chart?${q}`,
-        "history"
-      );
+      try { id = decodeURIComponent(url.pathname.slice("/api/history/".length)); }
+      catch { return json({ ok: false, error: "شناسه رمزارز نامعتبر است." }, 400); }
+      if (!/^[a-z0-9-]{1,80}$/i.test(id)) return json({ ok: false, error: "شناسه رمزارز نامعتبر است." }, 400);
+      const start = dateDaysAgo(60);
+      const endpoint = `${API}/tickers/${encodeURIComponent(id)}/historical?start=${start}&interval=1d`;
+      return getCached(request, `/history/${id}`, endpoint, "history", rows => ({
+        prices: Array.isArray(rows) ? rows.map(p => [new Date(p.timestamp).getTime(), Number(p.price)]).filter(p => Number.isFinite(p[0]) && Number.isFinite(p[1])) : []
+      }));
     }
-
-    if (url.pathname.startsWith("/api/")) {
-      return json({
-        ok: false,
-        error: "API route not found"
-      }, 404);
-    }
-
-    if (env.ASSETS) {
-      return env.ASSETS.fetch(request);
-    }
-
-    return new Response(
-      "Static asset binding ASSETS is not configured.",
-      { status: 500 }
-    );
+    if (url.pathname.startsWith("/api/")) return json({ ok: false, error: "API route not found" }, 404);
+    if (env.ASSETS) return env.ASSETS.fetch(request);
+    return new Response("Static asset binding ASSETS is not configured.", { status: 500 });
   }
 };
