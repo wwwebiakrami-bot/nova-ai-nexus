@@ -1,22 +1,14 @@
-گزارش آزمون NOVA AI NEXUS نسخه 4.7
+گزارش آزمون NOVA AI NEXUS نسخه 4.10
 
-نتیجه آزمون‌های محلی: موفق
+آزمون‌های انجام‌شده:
+- node --check روی worker.js
+- بررسی نحو JavaScript داخل index.html
+- تأیید حذف کامل endpointها و نام‌های Binance، OKX و Coinbase از Worker تاریخچه
+- شبیه‌سازی پاسخ CoinPaprika برای 1h (24 نقطه)، 1d (180 نقطه) و 7d (52 نقطه)
+- بررسی تبدیل timestamp و price به آرایه prices
+- بررسی حداقل نقاط داده، مسیر API و پارامترهای interval و symbol
+- شبیه‌سازی KV MISS، ذخیره و HIT، و بازیابی STALE
+- بررسی ساختار ZIP و وجود فایل‌های index.html، worker.js، wrangler.jsonc و راهنما
 
-- node --check برای worker.js
-- بررسی نحوی JavaScript داخل index.html
-- نبودن پنل، دکمه و endpoint مربوط به DeepSeek در سایت و Worker
-- بررسی ساختار wrangler.jsonc و binding با نام HISTORY_KV
-- پاسخ /api/health و اعلام وضعیت KV
-- نگاشت جفت BTC/USDT بر اساس شناسه دقیق CoinPaprika و تطبیق با Binance exchangeInfo
-- دریافت 168 کندل ساعتی، 180 کندل روزانه و 110 کندل هفتگی در آزمون شبیه‌سازی‌شده
-- نوشتن و خواندن کش KV و پاسخ HIT در درخواست دوم
-- اعتبارسنجی بازه نامعتبر با پاسخ HTTP 400
-- fallback به OKX و دریافت 168 کندل ساعتی از دو صفحه
-- fallback به Edge Cache در حالت نبود binding مربوط به KV
-- بازیابی تاریخچه قدیمی معتبر با برچسب STALE هنگام قطع منابع
-
-روش آزمون:
-پاسخ‌های شبکه در آزمون‌های خودکار شبیه‌سازی و کنترل شدند. آزمون زنده Binance/OKX/Coinbase و استقرار Cloudflare انجام نشده است.
-
-پس از Deploy واقعی:
-در /api/health باید kv_bound=true باشد. برای تأیید تاریخچه، مسیرهای 1h، 1d و 1w را آزمایش کنید.
+محدودیت:
+این آزمون‌ها محلی و شبیه‌سازی‌شده‌اند. دسترسی زنده به CoinPaprika از شبکه Cloudflare، اتصال واقعی KV، انتشار Worker و عملکرد زنده سایت از این محیط آزمایش نشده‌اند. بنابراین رفع نهایی خطا فقط پس از Deploy و مشاهده پاسخ موفق هر سه مسیر تأیید می‌شود.

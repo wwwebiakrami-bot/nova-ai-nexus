@@ -176,9 +176,9 @@ const STABLES = new Set(["USDT","USDC","BUSD","FDUSD","TUSD","DAI","USDD","USDP"
 const SYMBOL_ALIASES = { XBT: "BTC", MIOTA: "IOTA", BCC: "BCH", BCHABC: "BCH" };
 const QUOTE_PRIORITY = ["USDT", "USDC", "FDUSD", "USD", "BTC", "ETH"];
 const TF = {
-  "1h": { binance: "1h", okx: "1H", seconds: 3600, count: 168, fresh: 300, cache: "h1" },
-  "1d": { binance: "1d", okx: "1Dutc", seconds: 86400, count: 180, fresh: 1800, cache: "d1" },
-  "1w": { binance: "1w", okx: "1Wutc", seconds: 604800, count: 110, fresh: 7200, cache: "w1" }
+  "1h": { seconds: 3600, count: 24, fresh: 300, cache: "h1" },
+  "1d": { seconds: 86400, count: 180, fresh: 1800, cache: "d1" },
+  "1w": { seconds: 604800, count: 52, fresh: 7200, cache: "w1" }
 };
 const STALE_SECONDS = 7 * 86400;
 const KV_TTL = 8 * 86400;
@@ -186,7 +186,7 @@ const KV_TTL = 8 * 86400;
 function cleanSymbol(value) {
   const raw = String(value || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
   const base = SYMBOL_ALIASES[raw] || raw;
-  return /^[A-Z0-9]{2,15}$/.test(base) && !STABLES.has(base) ? base : null;
+  return /^[A-Z0-9]{2,15}$/.test(base) ? base : null;
 }
 function validPrices(prices, min = 15) {
   const sorted = prices
@@ -231,183 +231,75 @@ async function cacheRead(env, key) {
 }
 async function cacheWrite(env, key, data) {
   const record = JSON.stringify({ storedAt: Date.now(), data });
+  let backend = "Edge Cache";
   if (env.HISTORY_KV) {
-    try { await env.HISTORY_KV.put(key, record, { expirationTtl: KV_TTL }); } catch (_) { /* edge cache fallback below */ }
+    try {
+      await env.HISTORY_KV.put(key, record, { expirationTtl: KV_TTL });
+      backend = "Cloudflare KV";
+    } catch (_) { /* keep edge cache as an explicit fallback */ }
   }
   try {
     const cacheKey = new Request(new URL("https://nova-cache.invalid/" + encodeURIComponent(key)));
     await caches.default.put(cacheKey, new Response(record, { headers: { "content-type": "application/json", "cache-control": `public, max-age=${KV_TTL}` } }));
-  } catch (_) { /* KV write may still have succeeded */ }
+  } catch (_) { /* KV may still have succeeded */ }
+  return backend;
 }
 
-async function getBinanceExchangeInfo() {
-  const cacheKey = new Request("https://nova-cache.invalid/binance-exchange-info-v1");
-  const cached = await caches.default.match(cacheKey);
-  if (cached) {
-    const saved = Number(cached.headers.get("x-stored-at") || 0);
-    if (saved && Date.now() - saved < 6 * 3600 * 1000) return cached.json();
-  }
-  const errors = [];
-  let info = null;
-  for (const host of ["https://data-api.binance.vision", "https://api.binance.com"]) {
-    try {
-      info = await getJson(`${host}/api/v3/exchangeInfo`, "Binance exchangeInfo", 15000);
-      if (!Array.isArray(info.symbols)) throw new Error("exchangeInfo ساختار نامعتبر دارد");
-      break;
-    } catch (error) { errors.push(String(error).slice(0, 140)); }
-  }
-  if (!info) throw new Error(errors.join(" | "));
-  await caches.default.put(cacheKey, new Response(JSON.stringify(info), { headers: { "content-type": "application/json", "x-stored-at": String(Date.now()), "cache-control": "public, max-age=21600" } }));
-  return info;
+async function fetchCoinPaprikaHistory(interval, coinId, base) {
+  // Free CoinPaprika tier: 24h of 1h observations and up to one year of daily/7d observations.
+  // These are price observations, not exchange OHLCV candles.
+  const now = Date.now();
+  const days = interval === "1h" ? 1 : interval === "1d" ? 180 : 365;
+  const startMs = now - days * 86400000;
+  const start = interval === "1h" ? new Date(startMs).toISOString() : new Date(startMs).toISOString().slice(0, 10);
+  const end = new Date(now).toISOString();
+  const paprikaInterval = interval === "1h" ? "1h" : interval === "1d" ? "1d" : "7d";
+  const url = `${API}/tickers/${encodeURIComponent(coinId)}/historical?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&interval=${paprikaInterval}&limit=5000&quote=usd`;
+  const rows = await getJson(url, "CoinPaprika historical prices", 20000);
+  if (!Array.isArray(rows)) throw new Error("CoinPaprika historical response is not an array");
+  const points = validPrices(rows.map(row => {
+    const time = Date.parse(row.timestamp || row.time_open || row.date || "");
+    const price = Number(row.price ?? row.close);
+    return [time, price];
+  }), interval === "1h" ? 12 : 15);
+  const selected = points.slice(-TF[interval].count);
+  return {
+    prices: selected,
+    source: "CoinPaprika historical ticks",
+    symbol: base,
+    interval,
+    pages: 1,
+    count: selected.length,
+    data_kind: "historical price observations; not OHLCV candles",
+    provider_interval: paprikaInterval,
+    updated_at: new Date().toISOString()
+  };
 }
-function providerMatch(market, provider) {
-  const id = String(market.exchange_id || "").toLowerCase();
-  const name = String(market.exchange_name || "").toLowerCase();
-  if (provider === "Binance") return id === "binance" || name.includes("binance");
-  if (provider === "OKX") return id === "okx" || id === "okex" || name.includes("okx") || name.includes("okex");
-  return id.includes("coinbase") || name.includes("coinbase");
-}
-async function getCoinMarkets(env, coinId) {
-  const key = `nova:coin-markets:v1:${coinId}`;
-  const cached = await cacheRead(env, key);
-  if (cached && cached.age <= 900) return cached.data;
-  try {
-    const markets = await getJson(`${API}/coins/${encodeURIComponent(coinId)}/markets?quotes=USD`, "CoinPaprika coin markets", 15000);
-    if (!Array.isArray(markets)) throw new Error("CoinPaprika markets ساختار نامعتبر دارد");
-    await cacheWrite(env, key, markets);
-    return markets;
-  } catch (error) {
-    if (cached && cached.age <= 86400) return cached.data;
-    throw error;
-  }
-}
-function exactPair(markets, provider, base) {
-  const candidates = markets.filter(m => providerMatch(m, provider) && m.category === "Spot" && m.outlier !== true && typeof m.pair === "string");
-  candidates.sort((a, b) => {
-    const qa = String(a.pair).split(/[/-]/)[1] || "";
-    const qb = String(b.pair).split(/[/-]/)[1] || "";
-    const pa = QUOTE_PRIORITY.indexOf(qa), pb = QUOTE_PRIORITY.indexOf(qb);
-    if ((pa < 0 ? 99 : pa) !== (pb < 0 ? 99 : pb)) return (pa < 0 ? 99 : pa) - (pb < 0 ? 99 : pb);
-    return Number(b.adjusted_volume_24h_share || b.reported_volume_24h_share || 0) - Number(a.adjusted_volume_24h_share || a.reported_volume_24h_share || 0);
-  });
-  for (const market of candidates) {
-    const parts = String(market.pair).split(/[/-]/);
-    if (parts.length === 2 && parts[0].toUpperCase() === base && QUOTE_PRIORITY.includes(parts[1].toUpperCase())) return { pair: parts[0].toUpperCase() + "/" + parts[1].toUpperCase(), market };
-  }
-  throw new Error(`CoinPaprika برای همین شناسه دارایی، جفت اسپات ${provider} پیدا نکرد`);
-}
-async function resolveBinanceSymbol(base, coinId, env) {
-  const markets = await getCoinMarkets(env, coinId);
-  const mapped = exactPair(markets, "Binance", base);
-  const symbol = mapped.pair.replace("/", "");
-  const info = await getBinanceExchangeInfo();
-  const match = info.symbols.find(s => s.symbol === symbol && s.baseAsset === base && s.status === "TRADING" && s.isSpotTradingAllowed !== false);
-  if (!match) throw new Error(`جفت دقیق ${mapped.pair} برای ${coinId} در Binance فعال نیست`);
-  return symbol;
-}
-function intervalMs(interval) { return TF[interval].seconds * 1000; }
-async function fetchBinance(base, interval, coinId, env) {
-  const cfg = TF[interval];
-  const symbol = await resolveBinanceSymbol(base, coinId, env);
-  const end = Date.now();
-  const start = end - cfg.seconds * cfg.count * 1000;
-  const step = intervalMs(interval);
-  let cursor = start, rows = [], pages = 0;
-  while (cursor < end && pages++ < 5) {
-    const url = `https://data-api.binance.vision/api/v3/klines?symbol=${encodeURIComponent(symbol)}&interval=${cfg.binance}&startTime=${cursor}&endTime=${end}&limit=1000`;
-    const page = await getJson(url, "Binance klines");
-    if (!Array.isArray(page)) throw new Error("Binance klines ساختار نامعتبر دارد");
-    if (!page.length) break;
-    rows.push(...page);
-    const lastOpen = Number(page[page.length - 1]?.[0]);
-    if (!Number.isFinite(lastOpen) || lastOpen < cursor) break;
-    cursor = lastOpen + step;
-    if (page.length < 1000) break;
-  }
-  const prices = validPrices(rows.filter(k => Number(k[6]) <= end).map(k => [k[0], k[4]])).slice(-cfg.count);
-  return { prices, source: "Binance", symbol, interval, pages };
-}
-async function getOKXInstruments() {
-  const info = await getJson("https://www.okx.com/api/v5/public/instruments?instType=SPOT", "OKX instruments", 15000);
-  if (info.code !== "0" || !Array.isArray(info.data)) throw new Error(`OKX instruments ${info.code || "invalid"}`);
-  return info.data;
-}
-async function fetchOKX(base, interval, coinId, env) {
-  const cfg = TF[interval];
-  const markets = await getCoinMarkets(env, coinId);
-  const mapped = exactPair(markets, "OKX", base);
-  const expectedInst = mapped.pair.replace("/", "-");
-  const instruments = await getOKXInstruments();
-  const match = instruments.find(x => x.instId === expectedInst && x.baseCcy === base && x.state === "live");
-  if (!match) throw new Error(`جفت دقیق ${mapped.pair} برای ${coinId} در OKX فعال نیست`);
-  const instId = match.instId;
-  let after = "", rows = [], pages = 0;
-  while (rows.length < cfg.count && pages++ < 5) {
-    const query = new URLSearchParams({ instId, bar: cfg.okx, limit: "100" });
-    if (after) query.set("after", after);
-    const result = await getJson(`https://www.okx.com/api/v5/market/history-candles?${query}`, "OKX history candles");
-    if (result.code !== "0" || !Array.isArray(result.data)) throw new Error(`OKX history ${result.code || "invalid"}`);
-    if (!result.data.length) break;
-    rows.push(...result.data);
-    const oldest = Math.min(...result.data.map(x => Number(x[0])).filter(Number.isFinite));
-    if (!Number.isFinite(oldest) || (after && oldest >= Number(after))) break;
-    after = String(oldest);
-    if (result.data.length < 100) break;
-  }
-  const prices = validPrices(rows.filter(k => k[8] === undefined || String(k[8]) === "1").map(k => [k[0], k[4]])).slice(-cfg.count);
-  return { prices, source: "OKX", symbol: instId, interval, pages };
-}
-async function getCoinbaseProducts() {
-  const products = await getJson("https://api.exchange.coinbase.com/products", "Coinbase products", 15000);
-  if (!Array.isArray(products)) throw new Error("Coinbase products ساختار نامعتبر دارد");
-  return products;
-}
-async function fetchCoinbase(base, interval, coinId, env) {
-  if (interval === "1w") throw new Error("Coinbase بازه هفتگی مستقیم ندارد");
-  const cfg = TF[interval];
-  const markets = await getCoinMarkets(env, coinId);
-  const mapped = exactPair(markets, "Coinbase", base);
-  const expectedProduct = mapped.pair.replace("/", "-");
-  const products = await getCoinbaseProducts();
-  const match = products.find(p => p.id === expectedProduct && p.base_currency === base && p.status === "online");
-  if (!match) throw new Error(`جفت دقیق ${mapped.pair} برای ${coinId} در Coinbase فعال نیست`);
-  const product = match.id;
-  const granularity = interval === "1h" ? 3600 : 86400;
-  const end = Date.now(), start = end - cfg.seconds * cfg.count * 1000;
-  const url = `https://api.exchange.coinbase.com/products/${encodeURIComponent(product)}/candles?granularity=${granularity}&start=${encodeURIComponent(new Date(start).toISOString())}&end=${encodeURIComponent(new Date(end).toISOString())}`;
-  const rows = await getJson(url, "Coinbase candles");
-  if (!Array.isArray(rows)) throw new Error("Coinbase candles ساختار نامعتبر دارد");
-  const prices = validPrices(rows.map(k => [Number(k[0]) * 1000, k[4]]).filter(k => k[0] >= start)).slice(-cfg.count);
-  return { prices, source: "Coinbase", symbol: product, interval, pages: 1 };
-}
-async function fetchHistory(base, interval, coinId, env) {
-  const errors = [];
-  for (const provider of [fetchBinance, fetchOKX, fetchCoinbase]) {
-    try {
-      const data = await provider(base, interval, coinId, env);
-      return { ...data, updated_at: new Date().toISOString(), count: data.prices.length };
-    } catch (error) { errors.push(String(error).slice(0, 240)); }
-  }
-  throw new Error(errors.join(" || "));
+
+async function fetchHistory(base, interval, coinId) {
+  // Deliberately use one independent historical-price API only.
+  // Do not fall back to exchange metadata/endpoints that returned HTTP 403.
+  const data = await fetchCoinPaprikaHistory(interval, coinId, base);
+  return { ...data, updated_at: new Date().toISOString(), count: data.prices.length };
 }
 async function getHistory(request, env, id, interval, requestedSymbol) {
   const base = cleanSymbol(requestedSymbol);
   if (!base) return json({ ok: false, error: "نماد ارسالی معتبر نیست؛ نماد بازار لازم است.", coin_id: id }, 400);
   const cfg = TF[interval];
-  const key = `nova:history:v47:${base}:${interval}`;
+  const key = `nova:history:v410:${id}:${base}:${interval}`;
   const cached = await cacheRead(env, key);
   if (cached && cached.age <= cfg.fresh) {
     return json({ ...cached.data, coin_id: id, cache: "HIT", cache_backend: cached.backend, cache_age_seconds: cached.age }, 200, { "x-nova-cache": "HIT" });
   }
   try {
     const data = await fetchHistory(base, interval, id, env);
-    await cacheWrite(env, key, data);
-    return json({ ...data, coin_id: id, cache: "MISS", cache_backend: env.HISTORY_KV ? "Cloudflare KV" : "Edge Cache fallback" }, 200, { "x-nova-cache": "MISS", "x-nova-source": data.source });
+    const backend = await cacheWrite(env, key, data);
+    return json({ ...data, coin_id: id, cache: "MISS", cache_backend: backend }, 200, { "x-nova-cache": "MISS", "x-nova-source": data.source });
   } catch (error) {
     if (cached && cached.age <= STALE_SECONDS) {
       return json({ ...cached.data, coin_id: id, cache: "STALE", cache_backend: cached.backend, cache_age_seconds: cached.age, warning: "منبع زنده پاسخ نداد؛ آخرین تاریخچه معتبر ذخیره‌شده استفاده شد." }, 200, { "x-nova-cache": "STALE", "x-nova-age": String(cached.age) });
     }
-    return json({ ok: false, error: "تاریخچه از هیچ‌یک از منابع عمومی دریافت نشد و داده ذخیره‌شده معتبری هم وجود ندارد.", coin_id: id, symbol: base, interval, providers_error: String(error).slice(0, 1000), kv_bound: Boolean(env.HISTORY_KV) }, 503, { "retry-after": "120" });
+    return json({ ok: false, error: "تاریخچه از CoinPaprika دریافت نشد و داده ذخیره‌شده معتبری هم وجود ندارد.", coin_id: id, symbol: base, interval, history_source_error: String(error).slice(0, 700), kv_bound: Boolean(env.HISTORY_KV) }, 503, { "retry-after": "120" });
   }
 }
 
@@ -421,12 +313,13 @@ export default {
       return json({
         ok: true,
         service: "NOVA AI NEXUS",
-        version: "4.7-kv-history-symbol-resolution",
-        data_source: "CoinPaprika market overview and coin-specific markets + verified Binance/OKX/Coinbase candles",
+        version: "4.10-coinpaprika-only-history",
+        data_source: "CoinPaprika historical price observations only; no exchange API fallback",
         routes: ["/api/global", "/api/markets", "/api/history/{coin-id}?interval=1h|1d|1w"],
         history_intervals: ["1h", "1d", "1w"],
-        history_providers: ["Binance", "OKX", "Coinbase"],
-        history_cache: env.HISTORY_KV ? "Cloudflare KV with Edge Cache fallback" : "Edge Cache fallback; bind HISTORY_KV to enable persistent KV",
+        history_limits: { "1h": "last 24 hours", "1d": "up to 180 days requested; free plan supports up to 1 year", "1w": "up to 52 weekly points aggregated by provider interval 7d" },
+        history_providers: ["CoinPaprika historical ticks only"],
+        history_cache: env.HISTORY_KV ? "KV binding configured; actual write backend is reported per history response" : "Edge Cache only; bind HISTORY_KV for persistent history",
         kv_bound: Boolean(env.HISTORY_KV),
         trading_enabled: false,
         timestamp: new Date().toISOString()
