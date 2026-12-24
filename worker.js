@@ -1,7 +1,10 @@
 const API = "https://api.coinpaprika.com/v1";
 
-const FRESH = { global: 180, markets: 180, history: 3600 };
-const STALE = { global: 21600, markets: 21600, history: 172800 };
+const FRESH = { global: 1800, markets: 1800, history: 3600 };
+const STALE = { global: 86400, markets: 86400, history: 172800 };
+const API_FRESH = { global: 1800, markets: 1800 };
+const API_STALE = { global: 86400, markets: 86400 };
+const API_COOLDOWN_KEY = "nova:coinpaprika:quota-cooldown:v411";
 
 const PUBLIC_CORS = {
   "access-control-allow-origin": "*",
@@ -72,35 +75,43 @@ function staleResponse(cached, age, upstreamError) {
   return new Response(cached.body, { status: 200, headers });
 }
 
-async function getCoinPaprika(request, path, url, kind, transform) {
-  const state = await readCache(request, path, kind);
-  if (state.response) return state.response;
+async function getCoinPaprika(request, env, path, url, kind, transform) {
+  const key = `nova:api:v411:${kind}`;
+  const cached = await cacheRead(env, key);
+  if (cached && cached.age <= API_FRESH[kind]) {
+    return json({ ...cached.data, cache: "HIT", cache_backend: cached.backend, cache_age_seconds: cached.age }, 200, { "x-nova-cache": "HIT" });
+  }
+
+  // A 402 means the monthly provider quota is exhausted. Do not keep
+  // retrying the same upstream endpoint on every browser refresh.
+  let cooldownUntil = 0;
+  if (env.HISTORY_KV) {
+    try { cooldownUntil = Number(await env.HISTORY_KV.get(API_COOLDOWN_KEY)) || 0; } catch (_) {}
+  }
+  if (cooldownUntil > Date.now()) {
+    if (cached && cached.age <= API_STALE[kind]) {
+      return json({ ...cached.data, cache: "STALE", cache_backend: cached.backend, cache_age_seconds: cached.age, warning: "سهمیه منبع موقتاً تمام شده؛ آخرین داده ذخیره‌شده نمایش داده می‌شود." }, 200, { "x-nova-cache": "STALE", "retry-after": String(Math.ceil((cooldownUntil-Date.now())/1000)) });
+    }
+    return json({ ok:false, error:"سهمیه ماهانه CoinPaprika تمام شده است؛ برای جلوگیری از مصرف بیشتر، درخواست موقتاً متوقف شده است.", retry_after_seconds:Math.ceil((cooldownUntil-Date.now())/1000), kv_bound:Boolean(env.HISTORY_KV) }, 503, { "retry-after": String(Math.ceil((cooldownUntil-Date.now())/1000)) });
+  }
 
   try {
-    const upstream = await fetch(url, {
-      headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(12000)
-    });
-    if (!upstream.ok) throw new Error(`CoinPaprika HTTP ${upstream.status}`);
-
-    const sourceData = await upstream.json();
-    const data = transform(sourceData);
-    await saveCache(state.key, data, kind);
-
-    return json(data, 200, {
-      "x-nova-cache": "MISS",
-      "x-nova-age": "0"
-    });
-  } catch (error) {
-    if (state.cached && state.age <= STALE[kind]) {
-      return staleResponse(state.cached, state.age, error);
+    const upstream = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(12000) });
+    if (!upstream.ok) {
+      const body = (await upstream.text()).slice(0, 180);
+      if (upstream.status === 402 && env.HISTORY_KV) {
+        try { await env.HISTORY_KV.put(API_COOLDOWN_KEY, String(Date.now() + 24*60*60*1000), { expirationTtl: 86400 }); } catch (_) {}
+      }
+      throw new Error(`CoinPaprika HTTP ${upstream.status}${body ? `: ${body}` : ""}`);
     }
-    return json({
-      ok: false,
-      error: "دادهٔ بازار از منبع فعلی دریافت نشد.",
-      detail: String(error).slice(0, 180),
-      upstream: "CoinPaprika"
-    }, 503, { "retry-after": "60" });
+    const data = transform(await upstream.json());
+    const backend = await cacheWrite(env, key, data);
+    return json({ ...data, cache: "MISS", cache_backend: backend }, 200, { "x-nova-cache": "MISS", "x-nova-source": "CoinPaprika" });
+  } catch (error) {
+    if (cached && cached.age <= API_STALE[kind]) {
+      return json({ ...cached.data, cache: "STALE", cache_backend: cached.backend, cache_age_seconds: cached.age, warning: String(error).slice(0, 180) }, 200, { "x-nova-cache": "STALE" });
+    }
+    return json({ ok:false, error:"داده بازار از CoinPaprika دریافت نشد.", detail:String(error).slice(0, 240), upstream:"CoinPaprika", kv_bound:Boolean(env.HISTORY_KV) }, 503, { "retry-after": "3600" });
   }
 }
 
@@ -176,9 +187,9 @@ const STABLES = new Set(["USDT","USDC","BUSD","FDUSD","TUSD","DAI","USDD","USDP"
 const SYMBOL_ALIASES = { XBT: "BTC", MIOTA: "IOTA", BCC: "BCH", BCHABC: "BCH" };
 const QUOTE_PRIORITY = ["USDT", "USDC", "FDUSD", "USD", "BTC", "ETH"];
 const TF = {
-  "1h": { seconds: 3600, count: 24, fresh: 300, cache: "h1" },
-  "1d": { seconds: 86400, count: 180, fresh: 1800, cache: "d1" },
-  "1w": { seconds: 604800, count: 52, fresh: 7200, cache: "w1" }
+  "1h": { seconds: 3600, count: 24, fresh: 3600, cache: "h1" },
+  "1d": { seconds: 86400, count: 180, fresh: 21600, cache: "d1" },
+  "1w": { seconds: 604800, count: 52, fresh: 86400, cache: "w1" }
 };
 const STALE_SECONDS = 7 * 86400;
 const KV_TTL = 8 * 86400;
@@ -291,15 +302,28 @@ async function getHistory(request, env, id, interval, requestedSymbol) {
   if (cached && cached.age <= cfg.fresh) {
     return json({ ...cached.data, coin_id: id, cache: "HIT", cache_backend: cached.backend, cache_age_seconds: cached.age }, 200, { "x-nova-cache": "HIT" });
   }
+  let cooldownUntil = 0;
+  if (env.HISTORY_KV) {
+    try { cooldownUntil = Number(await env.HISTORY_KV.get(API_COOLDOWN_KEY)) || 0; } catch (_) {}
+  }
+  if (cooldownUntil > Date.now()) {
+    if (cached && cached.age <= STALE_SECONDS) {
+      return json({ ...cached.data, coin_id: id, cache: "STALE", cache_backend: cached.backend, cache_age_seconds: cached.age, warning: "سهمیه CoinPaprika تمام شده؛ آخرین تاریخچه معتبر ذخیره‌شده نمایش داده می‌شود." }, 200, { "x-nova-cache": "STALE", "retry-after": String(Math.ceil((cooldownUntil-Date.now())/1000)) });
+    }
+    return json({ ok:false, error:"سهمیه ماهانه CoinPaprika تمام شده است؛ درخواست تاریخچه تا زمان بررسی مجدد متوقف شده است.", coin_id:id, interval, retry_after_seconds:Math.ceil((cooldownUntil-Date.now())/1000), kv_bound:Boolean(env.HISTORY_KV) }, 503, { "retry-after": String(Math.ceil((cooldownUntil-Date.now())/1000)) });
+  }
   try {
     const data = await fetchHistory(base, interval, id, env);
     const backend = await cacheWrite(env, key, data);
     return json({ ...data, coin_id: id, cache: "MISS", cache_backend: backend }, 200, { "x-nova-cache": "MISS", "x-nova-source": data.source });
   } catch (error) {
+    if (String(error).includes("HTTP 402") && env.HISTORY_KV) {
+      try { await env.HISTORY_KV.put(API_COOLDOWN_KEY, String(Date.now() + 24*60*60*1000), { expirationTtl: 86400 }); } catch (_) {}
+    }
     if (cached && cached.age <= STALE_SECONDS) {
       return json({ ...cached.data, coin_id: id, cache: "STALE", cache_backend: cached.backend, cache_age_seconds: cached.age, warning: "منبع زنده پاسخ نداد؛ آخرین تاریخچه معتبر ذخیره‌شده استفاده شد." }, 200, { "x-nova-cache": "STALE", "x-nova-age": String(cached.age) });
     }
-    return json({ ok: false, error: "تاریخچه از CoinPaprika دریافت نشد و داده ذخیره‌شده معتبری هم وجود ندارد.", coin_id: id, symbol: base, interval, history_source_error: String(error).slice(0, 700), kv_bound: Boolean(env.HISTORY_KV) }, 503, { "retry-after": "120" });
+    return json({ ok: false, error: "تاریخچه از CoinPaprika دریافت نشد و داده ذخیره‌شده معتبری هم وجود ندارد.", coin_id: id, symbol: base, interval, history_source_error: String(error).slice(0, 700), kv_bound: Boolean(env.HISTORY_KV) }, 503, { "retry-after": "86400" });
   }
 }
 
@@ -313,20 +337,22 @@ export default {
       return json({
         ok: true,
         service: "NOVA AI NEXUS",
-        version: "4.10-coinpaprika-only-history",
+        version: "4.11-quota-guard-kv-cache",
         data_source: "CoinPaprika historical price observations only; no exchange API fallback",
         routes: ["/api/global", "/api/markets", "/api/history/{coin-id}?interval=1h|1d|1w"],
         history_intervals: ["1h", "1d", "1w"],
         history_limits: { "1h": "last 24 hours", "1d": "up to 180 days requested; free plan supports up to 1 year", "1w": "up to 52 weekly points aggregated by provider interval 7d" },
         history_providers: ["CoinPaprika historical ticks only"],
-        history_cache: env.HISTORY_KV ? "KV binding configured; actual write backend is reported per history response" : "Edge Cache only; bind HISTORY_KV for persistent history",
+        history_cache: env.HISTORY_KV ? "Shared KV cache for market and history routes; quota cooldown enabled" : "Edge Cache only; bind HISTORY_KV for shared cache and quota protection",
+        api_cache_fresh_seconds: API_FRESH,
+        api_cache_stale_seconds: API_STALE,
         kv_bound: Boolean(env.HISTORY_KV),
         trading_enabled: false,
         timestamp: new Date().toISOString()
       });
     }
-    if (url.pathname === "/api/global") return getCoinPaprika(request, "/global", `${API}/global`, "global", globalShape);
-    if (url.pathname === "/api/markets" || url.pathname === "/api/market") return getCoinPaprika(request, "/markets", `${API}/tickers?quotes=USD`, "markets", marketShape);
+    if (url.pathname === "/api/global") return getCoinPaprika(request, env, "/global", `${API}/global`, "global", globalShape);
+    if (url.pathname === "/api/markets" || url.pathname === "/api/market") return getCoinPaprika(request, env, "/markets", `${API}/tickers?quotes=USD`, "markets", marketShape);
     if (url.pathname.startsWith("/api/history/")) {
       let id;
       try { id = decodeURIComponent(url.pathname.slice("/api/history/".length)); }
