@@ -4,13 +4,8 @@
   "main": "worker.js",
   "compatibility_date": "2026-12-23",
   "assets": {
-    "directory": "./",
+    "directory": "./public",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application"
-  },
-  "kv_namespaces": [
-    {
-      "binding": "HISTORY_KV"
-    }
-  ]
+  }
 }
