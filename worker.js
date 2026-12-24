@@ -93,10 +93,9 @@ async function getCoinPaprika(request, env, path, url, kind, transform) {
   // A 402 means the monthly provider quota is exhausted. Do not keep
   // retrying the same upstream endpoint on every browser refresh.
   let cooldownUntil = PAPRIKA_COOLDOWN_UNTIL;
-  try {
-    const cooldownRecord = await cacheRead(env, API_COOLDOWN_KEY);
-    cooldownUntil = Math.max(cooldownUntil, Number(cooldownRecord?.data?.until) || 0);
-  } catch (_) {}
+  if (env.HISTORY_KV) {
+    try { cooldownUntil = Math.max(cooldownUntil, Number(await env.HISTORY_KV.get(API_COOLDOWN_KEY)) || 0); } catch (_) {}
+  }
   if (cooldownUntil > Date.now()) {
     if (cached && cached.age <= API_STALE[kind]) {
       return json({ ...cached.data, cache: "STALE", cache_backend: cached.backend, cache_age_seconds: cached.age, warning: "سهمیه منبع موقتاً تمام شده؛ آخرین داده ذخیره‌شده نمایش داده می‌شود." }, 200, { "x-nova-cache": "STALE", "retry-after": String(Math.ceil((cooldownUntil-Date.now())/1000)) });
@@ -105,18 +104,18 @@ async function getCoinPaprika(request, env, path, url, kind, transform) {
   }
 
   try {
-    const data = await dedupe(`coinpaprika:${kind}`, async () => {
-      const upstream = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(12000) });
-      if (!upstream.ok) {
-        const body = (await upstream.text()).slice(0, 180);
-        if (upstream.status === 402) {
-          PAPRIKA_COOLDOWN_UNTIL = Date.now() + 28 * 86400 * 1000;
-          try { await cacheWrite(env, API_COOLDOWN_KEY, { until: PAPRIKA_COOLDOWN_UNTIL }, 28 * 86400); } catch (_) {}
+    const upstream = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(12000) });
+    if (!upstream.ok) {
+      const body = (await upstream.text()).slice(0, 180);
+      if (upstream.status === 402) {
+        PAPRIKA_COOLDOWN_UNTIL = Date.now() + 28 * 86400 * 1000;
+        if (env.HISTORY_KV) {
+          try { await env.HISTORY_KV.put(API_COOLDOWN_KEY, String(PAPRIKA_COOLDOWN_UNTIL), { expirationTtl: 28 * 86400 }); } catch (_) {}
         }
-        throw new Error(`CoinPaprika HTTP ${upstream.status}${body ? `: ${body}` : ""}`);
       }
-      return transform(await upstream.json());
-    });
+      throw new Error(`CoinPaprika HTTP ${upstream.status}${body ? `: ${body}` : ""}`);
+    }
+    const data = transform(await upstream.json());
     const backend = await cacheWrite(env, key, data);
     return json({ ...data, cache: "MISS", cache_backend: backend }, 200, { "x-nova-cache": "MISS", "x-nova-source": "CoinPaprika" });
   } catch (error) {
@@ -247,12 +246,12 @@ async function cacheRead(env, key) {
   } catch (_) { /* cache miss */ }
   return null;
 }
-async function cacheWrite(env, key, data, ttl = KV_TTL) {
+async function cacheWrite(env, key, data) {
   const record = JSON.stringify({ storedAt: Date.now(), data });
   let backend = "Edge Cache";
   if (env.HISTORY_KV) {
     try {
-      await env.HISTORY_KV.put(key, record, { expirationTtl: ttl });
+      await env.HISTORY_KV.put(key, record, { expirationTtl: KV_TTL });
       backend = "Cloudflare KV";
     } catch (_) { /* keep edge cache as an explicit fallback */ }
   }
@@ -358,12 +357,13 @@ export default {
       return json({
         ok: true,
         service: "NOVA AI NEXUS",
-        version: "4.13-kraken-history-fallback",
-        data_source: "CoinPaprika global/market snapshots; Kraken public Spot OHLC for price history",
+        version: "4.14-kraken-history-primary",
+        data_source: "CoinPaprika global/market snapshots; Kraken public Spot OHLC for price history (CoinPaprika historical endpoint removed)",
         routes: ["/api/global", "/api/markets", "/api/history/{coin-id}?interval=1h|1d|1w"],
         history_intervals: ["1h", "1d", "1w"],
         history_limits: { "1h": "last 24 hours", "1d": "up to 180 days requested; free plan supports up to 1 year", "1w": "up to 52 weekly points aggregated by provider interval 7d" },
         history_providers: ["Kraken Spot public OHLC"],
+        history_provider_mode: "Kraken primary; CoinPaprika historical API is not called",
         history_cache: env.HISTORY_KV ? "KV plus Edge Cache" : "Edge Cache only; HISTORY_KV is not configured",
         api_cache_fresh_seconds: API_FRESH,
         api_cache_stale_seconds: API_STALE,
