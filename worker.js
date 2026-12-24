@@ -152,6 +152,30 @@ async function fetchBinanceKlines(symbol) {
   throw new Error(errors.join(" | "));
 }
 
+async function fetchOKXHistory(symbol, id) {
+  // Public OKX market-data endpoint; no API key or trading permission required.
+  const base = symbol.replace(/USDT$/, '');
+  const instId = `${base}-USDT`;
+  const url = `https://www.okx.com/api/v5/market/history-candles?instId=${encodeURIComponent(instId)}&bar=1Dutc&limit=100`;
+  const response = await fetch(url, {
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) {
+    const detail = (await response.text()).slice(0, 120);
+    throw new Error(`OKX history HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
+  }
+  const payload = await response.json();
+  if (payload?.code !== "0" || !Array.isArray(payload?.data)) {
+    throw new Error(`OKX history response invalid: ${String(payload?.msg || payload?.code || "unknown")}`);
+  }
+  const prices = payload.data.map(row => [Number(row[0]), Number(row[4])])
+    .filter(point => Number.isFinite(point[0]) && Number.isFinite(point[1]) && point[1] > 0)
+    .sort((a, b) => a[0] - b[0]);
+  if (prices.length < 15) throw new Error(`تعداد نقاط تاریخچه OKX کافی نیست: ${prices.length}`);
+  return { prices, source: "OKX daily historical candles", symbol: base };
+}
+
 async function fetchCoinPaprikaHistory(id) {
   // Free CoinPaprika daily price history supports up to one year.
   const start = new Date(Date.now() - 65 * 24 * 60 * 60 * 1000)
@@ -187,7 +211,7 @@ async function getHistory(request, id) {
     }, 404);
   }
 
-  const path = `/history-binance/${symbol}`;
+  const path = `/history-multi/${symbol}`;
   const state = await readCache(request, path, "history");
   if (state.response) return state.response;
 
@@ -204,6 +228,20 @@ async function getHistory(request, id) {
     binanceError = String(error).slice(0, 220);
   }
 
+  let okxError = null;
+  try {
+    const data = await fetchOKXHistory(symbol, id);
+    await saveCache(state.key, data);
+    return json(data, 200, {
+      "x-nova-cache": "MISS",
+      "x-nova-age": "0",
+      "x-nova-source": "OKX",
+      "x-nova-primary-error": binanceError
+    });
+  } catch (error) {
+    okxError = String(error).slice(0, 180);
+  }
+
   try {
     const data = await fetchCoinPaprikaHistory(id);
     await saveCache(state.key, data);
@@ -211,23 +249,24 @@ async function getHistory(request, id) {
       "x-nova-cache": "MISS",
       "x-nova-age": "0",
       "x-nova-source": "CoinPaprika",
-      "x-nova-primary-error": binanceError
+      "x-nova-primary-error": binanceError,
+      "x-nova-secondary-error": okxError
     });
   } catch (fallbackError) {
     if (state.cached && state.age <= STALE.history) {
       const headers = new Headers(state.cached.headers);
       headers.set("x-nova-cache", "STALE");
       headers.set("x-nova-age", String(state.age));
-      headers.set("x-nova-upstream-error", `${binanceError} | ${String(fallbackError).slice(0, 160)}`);
+      headers.set("x-nova-upstream-error", `${binanceError} | ${okxError} | ${String(fallbackError).slice(0, 120)}`);
       return new Response(state.cached.body, { status: 200, headers });
     }
     return json({
       ok: false,
-      error: "تاریخچه از Binance و منبع جایگزین CoinPaprika دریافت نشد.",
+      error: "تاریخچه از Binance، OKX و CoinPaprika دریافت نشد.",
       coin_id: id,
       symbol,
-      detail: `Binance: ${binanceError} | CoinPaprika: ${String(fallbackError).slice(0, 220)}`,
-      source: "Binance + CoinPaprika"
+      detail: `Binance: ${binanceError} | OKX: ${okxError} | CoinPaprika: ${String(fallbackError).slice(0, 180)}`,
+      source: "Binance + OKX + CoinPaprika"
     }, 503, { "retry-after": "60" });
   }
 }
@@ -244,8 +283,8 @@ export default {
       return json({
         ok: true,
         service: "NOVA AI NEXUS",
-        version: "4.4.3-history-fallback",
-        data_source: "CoinPaprika market overview + Binance candles with CoinPaprika daily-history fallback",
+        version: "4.4.4-okx-history-fallback",
+        data_source: "CoinPaprika market overview + Binance, OKX, and CoinPaprika daily-history fallback",
         routes: ["/api/global", "/api/markets", "/api/history/{coin-id}"],
         cache: "edge cache with stale fallback",
         ai_binding_available: Boolean(env.AI),
