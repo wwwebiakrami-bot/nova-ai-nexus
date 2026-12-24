@@ -1,14 +1,15 @@
-گزارش آزمون NOVA AI NEXUS 4.4.2
+NOVA AI NEXUS 4.4.3 — گزارش آزمون فنی
 
-انجام‌شده روی فایل‌های بسته در محیط محلی:
-- بررسی نحوی worker.js با node --check
-- استخراج اسکریپت inline از index.html و بررسی نحوی آن با node --check
-- بررسی عدم وجود عبارت‌ها و مسیرهای DeepSeek/audit در HTML و Worker
-- بررسی اینکه endpoint /api/audit دیگر در Worker تعریف نشده است
-- بررسی اینکه health فقط مسیرهای اصلی بازار و تاریخچه را فهرست می‌کند
+موارد بررسی‌شده:
+- node --check روی worker.js: موفق
+- مسیر اصلی Binance حفظ شد.
+- در صورت شکست Binance، مسیر جایگزین CoinPaprika daily historical فعال می‌شود.
+- خروجی منبع جایگزین به شکل prices: [timestamp_ms, price] است تا با مصرف‌کننده فعلی سازگار باشد.
+- کش تازه و stale fallback حفظ شده است.
+- پنل/endpoint/کلید DeepSeek در سایت وجود ندارد.
 
-محدودیت آزمون:
-- اتصال زنده به CoinPaprika و Binance از این محیط آزمایش نشده است.
-- Worker در Cloudflare منتشر یا از راه دور تست نشده است.
-- آزمون مرورگر روی دستگاه کاربر انجام نشده است.
-- این گزارش ادعای صحت داده بازار یا عملکرد Deploy نیست.
+محدودیت‌ها:
+- تست زنده Cloudflare انجام نشده و Deploy نشده است.
+- دسترسی شبکه واقعی Worker به Binance و CoinPaprika پس از Deploy باید بررسی شود.
+- تاریخچه رایگان CoinPaprika روزانه است؛ کندل ساعتی یا OHLC کامل نیست.
+- fallback فقط وقتی فعال می‌شود که درخواست Binance شکست بخورد.

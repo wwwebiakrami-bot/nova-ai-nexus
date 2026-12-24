@@ -152,6 +152,31 @@ async function fetchBinanceKlines(symbol) {
   throw new Error(errors.join(" | "));
 }
 
+async function fetchCoinPaprikaHistory(id) {
+  // Free CoinPaprika daily price history supports up to one year.
+  const start = new Date(Date.now() - 65 * 24 * 60 * 60 * 1000)
+    .toISOString().slice(0, 10);
+  const url = `${API}/tickers/${encodeURIComponent(id)}/historical?start=${start}&interval=1d`;
+  const response = await fetch(url, {
+    headers: { accept: "application/json" },
+    signal: AbortSignal.timeout(12000)
+  });
+  if (!response.ok) {
+    const detail = (await response.text()).slice(0, 120);
+    throw new Error(`CoinPaprika history HTTP ${response.status}${detail ? `: ${detail}` : ""}`);
+  }
+  const rows = await response.json();
+  if (!Array.isArray(rows)) throw new Error("ساختار تاریخچه CoinPaprika معتبر نیست.");
+  const prices = rows.map(row => [
+    Date.parse(row.timestamp),
+    Number(row.price)
+  ]).filter(point => Number.isFinite(point[0]) && Number.isFinite(point[1]) && point[1] > 0);
+  if (prices.length < 15) {
+    throw new Error(`تعداد نقاط تاریخچه CoinPaprika کافی نیست: ${prices.length}`);
+  }
+  return { prices, source: "CoinPaprika daily historical prices", symbol: id.split("-")[0].toUpperCase() };
+}
+
 async function getHistory(request, id) {
   const symbol = symbolFromCoinId(id);
   if (!symbol) {
@@ -166,6 +191,7 @@ async function getHistory(request, id) {
   const state = await readCache(request, path, "history");
   if (state.response) return state.response;
 
+  let binanceError = null;
   try {
     const data = await fetchBinanceKlines(symbol);
     await saveCache(state.key, data);
@@ -175,20 +201,33 @@ async function getHistory(request, id) {
       "x-nova-source": "Binance"
     });
   } catch (error) {
+    binanceError = String(error).slice(0, 220);
+  }
+
+  try {
+    const data = await fetchCoinPaprikaHistory(id);
+    await saveCache(state.key, data);
+    return json(data, 200, {
+      "x-nova-cache": "MISS",
+      "x-nova-age": "0",
+      "x-nova-source": "CoinPaprika",
+      "x-nova-primary-error": binanceError
+    });
+  } catch (fallbackError) {
     if (state.cached && state.age <= STALE.history) {
       const headers = new Headers(state.cached.headers);
       headers.set("x-nova-cache", "STALE");
       headers.set("x-nova-age", String(state.age));
-      headers.set("x-nova-upstream-error", String(error).slice(0, 180));
+      headers.set("x-nova-upstream-error", `${binanceError} | ${String(fallbackError).slice(0, 160)}`);
       return new Response(state.cached.body, { status: 200, headers });
     }
     return json({
       ok: false,
-      error: "تاریخچه از هر دو درگاه عمومی Binance دریافت نشد.",
+      error: "تاریخچه از Binance و منبع جایگزین CoinPaprika دریافت نشد.",
       coin_id: id,
       symbol,
-      detail: String(error).slice(0, 300),
-      source: "Binance"
+      detail: `Binance: ${binanceError} | CoinPaprika: ${String(fallbackError).slice(0, 220)}`,
+      source: "Binance + CoinPaprika"
     }, 503, { "retry-after": "60" });
   }
 }
@@ -205,8 +244,8 @@ export default {
       return json({
         ok: true,
         service: "NOVA AI NEXUS",
-        version: "4.4.2-core-only",
-        data_source: "CoinPaprika market overview + Binance dual-endpoint historical candles",
+        version: "4.4.3-history-fallback",
+        data_source: "CoinPaprika market overview + Binance candles with CoinPaprika daily-history fallback",
         routes: ["/api/global", "/api/markets", "/api/history/{coin-id}"],
         cache: "edge cache with stale fallback",
         ai_binding_available: Boolean(env.AI),
