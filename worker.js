@@ -3,26 +3,15 @@ const API = "https://api.coinpaprika.com/v1";
 const FRESH = { global: 1800, markets: 1800, history: 3600 };
 const STALE = { global: 86400, markets: 86400, history: 172800 };
 const API_FRESH = { global: 1800, markets: 1800 };
-const API_STALE = { global: 86400, markets: 86400 };
+const API_STALE = { global: 7 * 86400, markets: 7 * 86400 };
+let PAPRIKA_COOLDOWN_UNTIL = 0;
 const API_COOLDOWN_KEY = "nova:coinpaprika:quota-cooldown:v413";
-const COINPAPRIKA_QUOTA_COOLDOWN_MS = 28 * 86400 * 1000;
-const KRAKEN_API = "https://api.kraken.com/0/public";
-let apiCooldownUntilMemory = 0;
 const inFlight = new Map();
 function dedupe(key, fn) {
   if (inFlight.has(key)) return inFlight.get(key);
   const promise = Promise.resolve().then(fn).finally(() => inFlight.delete(key));
   inFlight.set(key, promise);
   return promise;
-}
-async function readApiCooldown(env) {
-  let until = apiCooldownUntilMemory;
-  if (env.HISTORY_KV) { try { until = Math.max(until, Number(await env.HISTORY_KV.get(API_COOLDOWN_KEY)) || 0); } catch (_) {} }
-  return until;
-}
-async function writeApiCooldown(env, ms) {
-  apiCooldownUntilMemory = Math.max(apiCooldownUntilMemory, Date.now() + ms);
-  if (env.HISTORY_KV) { try { await env.HISTORY_KV.put(API_COOLDOWN_KEY, String(apiCooldownUntilMemory), { expirationTtl: Math.max(60, Math.ceil(ms/1000)) }); } catch (_) {} }
 }
 
 const PUBLIC_CORS = {
@@ -95,7 +84,7 @@ function staleResponse(cached, age, upstreamError) {
 }
 
 async function getCoinPaprika(request, env, path, url, kind, transform) {
-  const key = `nova:api:v413:${kind}`;
+  const key = `nova:api:v411:${kind}`;
   const cached = await cacheRead(env, key);
   if (cached && cached.age <= API_FRESH[kind]) {
     return json({ ...cached.data, cache: "HIT", cache_backend: cached.backend, cache_age_seconds: cached.age }, 200, { "x-nova-cache": "HIT" });
@@ -103,7 +92,11 @@ async function getCoinPaprika(request, env, path, url, kind, transform) {
 
   // A 402 means the monthly provider quota is exhausted. Do not keep
   // retrying the same upstream endpoint on every browser refresh.
-  const cooldownUntil = await readApiCooldown(env);
+  let cooldownUntil = PAPRIKA_COOLDOWN_UNTIL;
+  try {
+    const cooldownRecord = await cacheRead(env, API_COOLDOWN_KEY);
+    cooldownUntil = Math.max(cooldownUntil, Number(cooldownRecord?.data?.until) || 0);
+  } catch (_) {}
   if (cooldownUntil > Date.now()) {
     if (cached && cached.age <= API_STALE[kind]) {
       return json({ ...cached.data, cache: "STALE", cache_backend: cached.backend, cache_age_seconds: cached.age, warning: "سهمیه منبع موقتاً تمام شده؛ آخرین داده ذخیره‌شده نمایش داده می‌شود." }, 200, { "x-nova-cache": "STALE", "retry-after": String(Math.ceil((cooldownUntil-Date.now())/1000)) });
@@ -112,14 +105,18 @@ async function getCoinPaprika(request, env, path, url, kind, transform) {
   }
 
   try {
-    const upstream = await dedupe(`paprika:${kind}`, () =>
-      fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(12000) }));
-    if (!upstream.ok) {
-      const body = (await upstream.text()).slice(0, 180);
-      if (upstream.status === 402) await writeApiCooldown(env, COINPAPRIKA_QUOTA_COOLDOWN_MS);
-      throw new Error(`CoinPaprika HTTP ${upstream.status}${body ? `: ${body}` : ""}`);
-    }
-    const data = transform(await upstream.json());
+    const data = await dedupe(`coinpaprika:${kind}`, async () => {
+      const upstream = await fetch(url, { headers: { accept: "application/json" }, signal: AbortSignal.timeout(12000) });
+      if (!upstream.ok) {
+        const body = (await upstream.text()).slice(0, 180);
+        if (upstream.status === 402) {
+          PAPRIKA_COOLDOWN_UNTIL = Date.now() + 28 * 86400 * 1000;
+          try { await cacheWrite(env, API_COOLDOWN_KEY, { until: PAPRIKA_COOLDOWN_UNTIL }, 28 * 86400); } catch (_) {}
+        }
+        throw new Error(`CoinPaprika HTTP ${upstream.status}${body ? `: ${body}` : ""}`);
+      }
+      return transform(await upstream.json());
+    });
     const backend = await cacheWrite(env, key, data);
     return json({ ...data, cache: "MISS", cache_backend: backend }, 200, { "x-nova-cache": "MISS", "x-nova-source": "CoinPaprika" });
   } catch (error) {
@@ -168,16 +165,16 @@ function pick(q, flat, nested) {
 
 function marketShape(list) {
   if (!Array.isArray(list)) throw new Error("پاسخ فهرست بازار نامعتبر است");
-  const data = [];
-  for (const c of list) {
-    if (!c || typeof c !== "object") continue;
+
+  const data = list.flatMap(c => {
+    if (!c || typeof c !== "object") return [];
     const price = pick(c, "price", "price");
     const id = String(c.id || "");
     const symbol = String(c.symbol || "");
-    const name = String(c.name || "");
-    if (!/^[a-z0-9-]{1,80}$/i.test(id) || !symbol || !name || price === null || price <= 0) continue;
-    data.push({
-      id, name, symbol, image: null, current_price: price,
+    if (!id || !symbol || price === null || price <= 0) return [];
+    return [{
+      id, name: String(c.name || symbol), symbol, image: null,
+      current_price: price,
       market_cap: pick(c, "market_cap", "market_cap"),
       total_volume: pick(c, "volume_24h", "volume_24h"),
       market_cap_rank: finiteOrNull(c.rank),
@@ -187,9 +184,9 @@ function marketShape(list) {
       circulating_supply: finiteOrNull(c.circulating_supply),
       max_supply: finiteOrNull(c.max_supply),
       ath: pick(c, "ath_price", "ath_price")
-    });
-  }
-  if (!data.length) throw new Error("هیچ رکورد معتبر قیمتی از منبع بازار دریافت نشد");
+    }];
+  });
+  if (!data.length) throw new Error("هیچ رکورد معتبر قیمتی در پاسخ بازار وجود ندارد");
   return { data };
 }
 
@@ -250,12 +247,12 @@ async function cacheRead(env, key) {
   } catch (_) { /* cache miss */ }
   return null;
 }
-async function cacheWrite(env, key, data) {
+async function cacheWrite(env, key, data, ttl = KV_TTL) {
   const record = JSON.stringify({ storedAt: Date.now(), data });
   let backend = "Edge Cache";
   if (env.HISTORY_KV) {
     try {
-      await env.HISTORY_KV.put(key, record, { expirationTtl: KV_TTL });
+      await env.HISTORY_KV.put(key, record, { expirationTtl: ttl });
       backend = "Cloudflare KV";
     } catch (_) { /* keep edge cache as an explicit fallback */ }
   }
@@ -266,78 +263,53 @@ async function cacheWrite(env, key, data) {
   return backend;
 }
 
-async function fetchCoinPaprikaHistory(interval, coinId, base) {
-  // Free CoinPaprika tier: 24h of 1h observations and up to one year of daily/7d observations.
-  // These are price observations, not exchange OHLCV candles.
-  const now = Date.now();
-  const days = interval === "1h" ? 1 : interval === "1d" ? 180 : 365;
-  const startMs = now - days * 86400000;
-  const start = interval === "1h" ? new Date(startMs).toISOString() : new Date(startMs).toISOString().slice(0, 10);
-  const end = new Date(now).toISOString();
-  const paprikaInterval = interval === "1h" ? "1h" : interval === "1d" ? "1d" : "7d";
-  const url = `${API}/tickers/${encodeURIComponent(coinId)}/historical?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}&interval=${paprikaInterval}&limit=5000&quote=usd`;
-  const rows = await getJson(url, "CoinPaprika historical prices", 20000);
-  if (!Array.isArray(rows)) throw new Error("CoinPaprika historical response is not an array");
-  const points = validPrices(rows.map(row => {
-    const time = Date.parse(row.timestamp || row.time_open || row.date || "");
-    const price = Number(row.price ?? row.close);
-    return [time, price];
-  }), interval === "1h" ? 12 : 15);
-  const selected = points.slice(-TF[interval].count);
-  return {
-    prices: selected,
-    source: "CoinPaprika historical ticks",
-    symbol: base,
-    interval,
-    pages: 1,
-    count: selected.length,
-    data_kind: "historical price observations; not OHLCV candles",
-    provider_interval: paprikaInterval,
-    updated_at: new Date().toISOString()
-  };
+const KRAKEN_API = "https://api.kraken.com/0/public";
+const KRAKEN_INTERVAL = { "1h": 60, "1d": 1440, "1w": 10080 };
+const KRAKEN_COUNT = { "1h": 24, "1d": 180, "1w": 52 };
+const KRAKEN_SYMBOL_ALIASES = { BTC: "XBT", DOGE: "XDG" };
+
+async function getKrakenPair(base) {
+  const key = "nova:kraken:asset-pairs:v1";
+  let cached = await cacheRead({ HISTORY_KV: null }, key);
+  let pairs = cached?.age < 86400 ? cached.data : null;
+  if (!pairs) {
+    const payload = await dedupe("kraken:asset-pairs", () => getJson(`${KRAKEN_API}/AssetPairs`, "Kraken AssetPairs", 12000));
+    if (payload.error?.length) throw new Error(`Kraken AssetPairs: ${payload.error.join(", ")}`);
+    pairs = payload.result;
+    if (!pairs || typeof pairs !== "object") throw new Error("Kraken AssetPairs response invalid");
+    await cacheWrite({ HISTORY_KV: null }, key, pairs);
+  }
+  const wanted = KRAKEN_SYMBOL_ALIASES[base] || base;
+  const matches = Object.entries(pairs).filter(([key, p]) => {
+    const ws = String(p.wsname || "").toUpperCase();
+    const alt = String(p.altname || key).toUpperCase();
+    const baseFromWs = ws.split("/")[0];
+    const quoteFromWs = ws.split("/")[1];
+    return (baseFromWs === wanted && quoteFromWs === "USD") ||
+      (alt === `${wanted}USD`) || (key.toUpperCase() === `${wanted}ZUSD`);
+  });
+  const enabled = matches.find(([, p]) => !p.status || p.status === "online");
+  if (!enabled) throw new Error(`Kraken جفت دلاری فعالی برای ${base} ندارد`);
+  return String(enabled[1].altname || enabled[0]);
 }
 
-function krakenBaseSymbol(symbol) {
-  const aliases = { BTC: "XBT", DOGE: "XDG" };
-  return aliases[symbol] || symbol;
-}
-async function getKrakenPairMap(env) {
-  const cached = await cacheRead(env, "nova:kraken:assetpairs:v1");
-  if (cached && cached.age < 12 * 3600) return cached.data;
-  const payload = await getJson(`${KRAKEN_API}/AssetPairs`, "Kraken AssetPairs", 12000);
-  if (payload.error?.length) throw new Error(`Kraken AssetPairs: ${payload.error.join(", ")}`);
-  const result = payload.result || {};
-  const map = {};
-  for (const [key, pair] of Object.entries(result)) {
-    const wsname = String(pair.wsname || "");
-    const [base, quote] = wsname.split("/");
-    if (base && quote === "USD" && pair.altname) {
-      const normalized = base === "XBT" ? "BTC" : base === "XDG" ? "DOGE" : base;
-      if (!map[normalized]) map[normalized] = String(pair.altname);
-    }
-  }
-  if (!Object.keys(map).length) throw new Error("Kraken returned no usable USD spot pairs");
-  await cacheWrite(env, "nova:kraken:assetpairs:v1", map);
-  return map;
-}
-async function fetchKrakenHistory(env, base, interval) {
-  const pairMap = await getKrakenPairMap(env);
-  const pair = pairMap[base];
-  if (!pair) throw new Error(`Kraken has no USD spot pair for ${base}; alternate history unavailable`);
-  const minutes = { "1h": 60, "1d": 1440, "1w": 10080 }[interval];
+async function fetchKrakenHistory(interval, base) {
+  const pair = await getKrakenPair(base);
+  const minutes = KRAKEN_INTERVAL[interval];
   const url = `${KRAKEN_API}/OHLC?pair=${encodeURIComponent(pair)}&interval=${minutes}`;
-  const payload = await getJson(url, "Kraken OHLC", 15000);
+  const payload = await dedupe(`kraken:ohlc:${pair}:${minutes}`, () => getJson(url, "Kraken OHLC", 15000));
   if (payload.error?.length) throw new Error(`Kraken OHLC: ${payload.error.join(", ")}`);
   const result = payload.result || {};
-  const resultKey = Object.keys(result).find(k => Array.isArray(result[k]));
-  if (!resultKey) throw new Error(`Kraken returned no OHLC rows for ${pair}`);
-  // Kraken's final row is the still-forming candle; exclude it from indicators.
-  const rows = result[resultKey].slice(0, -1);
-  const points = validPrices(rows.map(row => [Number(row[0]) * 1000, Number(row[4])]), interval === "1h" ? 12 : 15);
-  const selected = points.slice(-TF[interval].count);
+  const resultKey = Object.keys(result).find(k => k !== "last");
+  const rows = resultKey ? result[resultKey] : null;
+  if (!Array.isArray(rows)) throw new Error(`Kraken برای جفت ${pair} تاریخچه برنگرداند`);
+  // Kraken's final OHLC row is the currently-forming candle; exclude it.
+  const complete = rows.slice(0, -1);
+  const points = validPrices(complete.map(row => [Number(row[0]) * 1000, Number(row[4])]), interval === "1h" ? 12 : 15);
+  const selected = points.slice(-KRAKEN_COUNT[interval]);
   return {
     prices: selected,
-    source: "Kraken public OHLC (USD spot pair)",
+    source: "Kraken Spot OHLC (public API)",
     symbol: base,
     interval,
     pair,
@@ -348,51 +320,32 @@ async function fetchKrakenHistory(env, base, interval) {
     updated_at: new Date().toISOString()
   };
 }
-async function fetchHistory(base, interval, coinId, env) {
-  try {
-    const paprika = await fetchCoinPaprikaHistory(interval, coinId, base);
-    return { ...paprika, provider: "CoinPaprika", updated_at: new Date().toISOString(), count: paprika.prices.length };
-  } catch (error) {
-    const isQuota = String(error).includes("HTTP 402");
-    if (isQuota) await writeApiCooldown(env, COINPAPRIKA_QUOTA_COOLDOWN_MS);
-    // Kraken is a genuine exchange OHLC source, not a synthetic price series.
-    // Coverage is limited to assets with a Kraken USD spot pair.
-    const kraken = await fetchKrakenHistory(env, base, interval);
-    return {
-      ...kraken,
-      provider: "Kraken",
-      fallback_reason: isQuota ? "CoinPaprika monthly quota exhausted (HTTP 402)" : "CoinPaprika history unavailable",
-      updated_at: new Date().toISOString(),
-      count: kraken.prices.length
-    };
-  }
+
+async function fetchHistory(base, interval) {
+  return fetchKrakenHistory(interval, base);
 }
 async function getHistory(request, env, id, interval, requestedSymbol) {
   const base = cleanSymbol(requestedSymbol);
   if (!base) return json({ ok: false, error: "نماد ارسالی معتبر نیست؛ نماد بازار لازم است.", coin_id: id }, 400);
   const cfg = TF[interval];
-  const key = `nova:history:v413:${id}:${base}:${interval}`;
+  const key = `nova:history:v413:kraken:${base}:${interval}`;
   const cached = await cacheRead(env, key);
   if (cached && cached.age <= cfg.fresh) {
     return json({ ...cached.data, coin_id: id, cache: "HIT", cache_backend: cached.backend, cache_age_seconds: cached.age }, 200, { "x-nova-cache": "HIT" });
   }
-  const cooldownUntil = await readApiCooldown(env);
-  try {
-    const data = await dedupe(key, async () => {
-      if (cooldownUntil > Date.now()) {
-        const fallback = await fetchKrakenHistory(env, base, interval);
-        return { ...fallback, provider: "Kraken", fallback_reason: "CoinPaprika quota cooldown active", updated_at: new Date().toISOString(), count: fallback.prices.length };
+  return dedupe(`history:${base}:${interval}`, async () => {
+    try {
+      const data = await fetchHistory(base, interval);
+      const backend = await cacheWrite(env, key, data);
+      return json({ ...data, coin_id: id, cache: "MISS", cache_backend: backend }, 200, { "x-nova-cache": "MISS", "x-nova-source": "Kraken" });
+    } catch (error) {
+      const freshCached = await cacheRead(env, key);
+      if (freshCached && freshCached.age <= STALE_SECONDS) {
+        return json({ ...freshCached.data, coin_id: id, cache: "STALE", cache_backend: freshCached.backend, cache_age_seconds: freshCached.age, warning: "Kraken پاسخ نداد؛ آخرین تاریخچه معتبر ذخیره‌شده استفاده شد." }, 200, { "x-nova-cache": "STALE", "x-nova-age": String(freshCached.age) });
       }
-      return fetchHistory(base, interval, id, env);
-    });
-    const backend = await cacheWrite(env, key, data);
-    return json({ ...data, coin_id: id, cache: "MISS", cache_backend: backend }, 200, { "x-nova-cache": "MISS", "x-nova-source": data.source });
-  } catch (error) {
-    if (cached && cached.age <= STALE_SECONDS) {
-      return json({ ...cached.data, coin_id: id, cache: "STALE", cache_backend: cached.backend, cache_age_seconds: cached.age, warning: "منبع زنده پاسخ نداد؛ آخرین تاریخچه معتبر ذخیره‌شده استفاده شد." }, 200, { "x-nova-cache": "STALE", "x-nova-age": String(cached.age) });
+      return json({ ok: false, error: "تاریخچه از Kraken دریافت نشد و داده ذخیره‌شده معتبری هم وجود ندارد.", coin_id: id, symbol: base, interval, history_source_error: String(error).slice(0, 500), kv_bound: Boolean(env.HISTORY_KV) }, 503, { "retry-after": "300" });
     }
-    return json({ ok: false, error: "تاریخچه از CoinPaprika دریافت نشد و داده ذخیره‌شده معتبری هم وجود ندارد.", coin_id: id, symbol: base, interval, history_source_error: String(error).slice(0, 700), kv_bound: Boolean(env.HISTORY_KV) }, 503, { "retry-after": "86400" });
-  }
+  });
 }
 
 export default {
@@ -405,17 +358,16 @@ export default {
       return json({
         ok: true,
         service: "NOVA AI NEXUS",
-        version: "4.13-kraken-history-fallback-quota-guard",
-        data_source: "CoinPaprika history with Kraken public OHLC fallback when CoinPaprika is unavailable",
+        version: "4.13-kraken-history-fallback",
+        data_source: "CoinPaprika global/market snapshots; Kraken public Spot OHLC for price history",
         routes: ["/api/global", "/api/markets", "/api/history/{coin-id}?interval=1h|1d|1w"],
         history_intervals: ["1h", "1d", "1w"],
-        history_limits: { "1h": "last 24 hourly points", "1d": "last 180 daily points", "1w": "last 52 weekly points; Kraken REST OHLC is limited to 720 candles per request" },
-        history_providers: ["CoinPaprika historical prices", "Kraken public OHLC fallback for supported USD spot pairs"],
-        history_cache: env.HISTORY_KV ? "HISTORY_KV binding detected; actual read/write success is reported per response" : "Edge Cache plus isolate-local cooldown; shared persistent cache is not configured",
+        history_limits: { "1h": "last 24 hours", "1d": "up to 180 days requested; free plan supports up to 1 year", "1w": "up to 52 weekly points aggregated by provider interval 7d" },
+        history_providers: ["Kraken Spot public OHLC"],
+        history_cache: env.HISTORY_KV ? "KV plus Edge Cache" : "Edge Cache only; HISTORY_KV is not configured",
         api_cache_fresh_seconds: API_FRESH,
         api_cache_stale_seconds: API_STALE,
-        kv_binding_present: Boolean(env.HISTORY_KV),
-        quota_cooldown: "28 days after HTTP 402; Kraken fallback is used during cooldown. CoinPaprika reset date is not inferred.",
+        kv_bound: Boolean(env.HISTORY_KV),
         trading_enabled: false,
         timestamp: new Date().toISOString()
       });
